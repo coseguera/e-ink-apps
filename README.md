@@ -44,3 +44,24 @@ pio run
    ```
 
 Back up the stock firmware before you flash for the first time (see below).
+
+## Back up and restore the stock firmware
+
+Do this once, before the first flash, so you can always return to the factory firmware. It needs [esptool](https://github.com/espressif/esptool) (`brew install esptool`) and an awake X4.
+
+**Back up** (the full 16 MB flash, takes a few minutes):
+
+```sh
+mkdir -p backup
+esptool --port /dev/cu.usbmodemXXXX --baud 460800 read-flash 0 0x1000000 backup/x4-stock-16MB.bin
+shasum -a 256 backup/x4-stock-16MB.bin > backup/x4-stock-16MB.bin.sha256
+```
+
+`backup/` is git-ignored: the dump is Xteink's firmware and must not be committed. Keep a copy somewhere safe.
+
+**Restore:**
+
+```sh
+shasum -a 256 -c backup/x4-stock-16MB.bin.sha256
+esptool --port /dev/cu.usbmodemXXXX --baud 460800 write-flash 0 backup/x4-stock-16MB.bin
+```
