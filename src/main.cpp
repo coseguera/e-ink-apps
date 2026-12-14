@@ -57,9 +57,18 @@ void showButton(uint8_t button) {
   Serial.printf("button: %s\n", name);
 }
 
+void powerOff() {
+  // E-ink keeps the image without power, so the last name stays on screen.
+  // Releasing the latch cuts battery power; on USB the chip stays powered.
+  display.deepSleep();
+  Serial.flush();
+  digitalWrite(BoardConfig::ACTIVE.power.latch0, LOW);
+}
+
 void loop() {
   input.update();
   for (uint8_t button = 0; button <= InputManager::BTN_POWER; button++) {
     if (input.wasPressed(button)) showButton(button);
   }
+  if (input.wasPressed(InputManager::BTN_POWER)) powerOff();
 }
