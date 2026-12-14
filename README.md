@@ -65,3 +65,21 @@ shasum -a 256 backup/x4-stock-16MB.bin > backup/x4-stock-16MB.bin.sha256
 shasum -a 256 -c backup/x4-stock-16MB.bin.sha256
 esptool --port /dev/cu.usbmodemXXXX --baud 460800 write-flash 0 backup/x4-stock-16MB.bin
 ```
+
+## Buttons
+
+Physical button → FreeInk SDK event (`InputManager::BTN_*`):
+
+| Physical button | SDK event |
+|---|---|
+| Bottom, 1st from left | `BTN_BACK` |
+| Bottom, 2nd from left | `BTN_CONFIRM` |
+| Bottom, 3rd from left | `BTN_LEFT` |
+| Bottom, 4th from left | `BTN_RIGHT` |
+| Side, bottom | `BTN_DOWN` |
+| Side, middle | `BTN_UP` |
+| Side, top | `BTN_POWER` |
+
+- **Next:** `BTN_DOWN`
+- **Previous:** `BTN_UP`
+- **Power** turns the device off.
