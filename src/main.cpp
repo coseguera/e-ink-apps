@@ -3,6 +3,7 @@
 #include <BoardConfig.h>
 #include <EInkDisplay.h>
 #include <Fonts/FreeSansBold24pt7b.h>
+#include <InputManager.h>
 #include <Preferences.h>
 
 // Pin arguments are ignored; the SDK takes pins from the X4 board profile.
@@ -22,6 +23,7 @@ class Canvas : public Adafruit_GFX {
 };
 
 Canvas gfx;
+InputManager input;
 
 void setup() {
   BoardConfig::holdPowerRails();
@@ -43,11 +45,21 @@ void setup() {
   display.displayBuffer(EInkDisplay::FULL_REFRESH);
   Serial.printf("hello #%lu drawn\n", (unsigned long)boots);
 
-  // E-ink keeps the image without power, so we can switch off now.
-  // Releasing the latch cuts battery power; on USB the chip stays powered.
-  display.deepSleep();
-  Serial.flush();
-  digitalWrite(BoardConfig::ACTIVE.power.latch0, LOW);
+  input.begin();
 }
 
-void loop() {}
+void showButton(uint8_t button) {
+  const char* name = InputManager::getButtonName(button);
+  display.clearScreen();
+  gfx.setCursor(300, 255);
+  gfx.print(name);
+  display.displayBuffer(EInkDisplay::FAST_REFRESH);
+  Serial.printf("button: %s\n", name);
+}
+
+void loop() {
+  input.update();
+  for (uint8_t button = 0; button <= InputManager::BTN_POWER; button++) {
+    if (input.wasPressed(button)) showButton(button);
+  }
+}
