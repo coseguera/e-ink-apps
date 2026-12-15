@@ -7,6 +7,7 @@ end
 
 function button(name)
   presses = presses + 1
+  clear()
   text(40, 200, "Hello from Lua")
   text(40, 280, "Pressed " .. name .. " (" .. presses .. ")")
 end

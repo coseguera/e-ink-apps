@@ -17,7 +17,7 @@ extern "C" {
 #include <lualib.h>
 }
 
-constexpr const char* SCRIPT_PATH = "/apps/hello/main.lua";
+constexpr const char* APPS_DIR = "/apps";
 
 // Pin arguments are ignored; the SDK takes pins from the X4 board profile.
 EInkDisplay display(8, 10, 21, 4, 5, 6);
@@ -70,6 +70,17 @@ void drawError(const char* title, const char* message) {
   gfx.setTextWrap(false);
 }
 
+String currentApp;
+// Set by the draw functions, so the runtime only refreshes when the screen changed.
+bool drawn = false;
+
+// Lua: clear() makes the whole screen white.
+int luaClear(lua_State* L) {
+  display.clearScreen();
+  drawn = true;
+  return 0;
+}
+
 // Lua: text(x, y, s) draws s with its baseline at y.
 int luaText(lua_State* L) {
   const int x = luaL_checkinteger(L, 1);
@@ -77,29 +88,26 @@ int luaText(lua_State* L) {
   const char* text = luaL_checkstring(L, 3);
   gfx.setCursor(x, y);
   gfx.print(text);
+  drawn = true;
   return 0;
 }
 
-// Starts Lua and runs the script's top level. On failure, draws the error and leaves lua null.
-void startLua(const String& source) {
-  logHeap("before Lua");
-  lua = luaL_newstate();
-  logHeap("after luaL_newstate");
-  luaL_openlibs(lua);
-  logHeap("after luaL_openlibs");
-  lua_register(lua, "text", luaText);
-  if (luaL_loadbuffer(lua, source.c_str(), source.length(), "@main.lua") != LUA_OK ||
-      lua_pcall(lua, 0, 0, 0) != LUA_OK) {
-    drawError("Script error", lua_tostring(lua, -1));
-    lua_close(lua);
-    lua = nullptr;
-  }
+void closeApp() {
+  if (!lua) return;
+  lua_close(lua);
+  lua = nullptr;
 }
 
-// Clears the screen and calls the script's global function, if it defines one.
-// The caller refreshes the screen afterwards.
+// Shows a Lua error and stops the app. It stays on the error screen until another app opens.
+void scriptError() {
+  drawError("Script error", lua_tostring(lua, -1));
+  closeApp();
+}
+
+String scriptPath(const String& app) { return String(APPS_DIR) + "/" + app + "/main.lua"; }
+
+// Calls the script's global function, if it defines one.
 void callScript(const char* function, const char* arg = nullptr) {
-  display.clearScreen();
   gfx.setFont(&FreeSans18pt7b);
   lua_getglobal(lua, function);
   if (!lua_isfunction(lua, -1)) {
@@ -111,10 +119,31 @@ void callScript(const char* function, const char* arg = nullptr) {
     lua_pushstring(lua, arg);
     args = 1;
   }
-  if (lua_pcall(lua, args, 0, 0) != LUA_OK) {
-    drawError("Script error", lua_tostring(lua, -1));
-    lua_pop(lua, 1);
+  if (lua_pcall(lua, args, 0, 0) != LUA_OK) scriptError();
+}
+
+// Starts the app from scratch on a blank screen. The caller refreshes the screen.
+void openApp(const String& app) {
+  closeApp();
+  currentApp = app;
+  display.clearScreen();
+  const String path = scriptPath(app);
+  const String source = SdMan.readFile(path.c_str());
+  if (source.isEmpty()) {
+    drawError("No script", path.c_str());
+    return;
   }
+  lua = luaL_newstate();
+  luaL_openlibs(lua);
+  lua_register(lua, "clear", luaClear);
+  lua_register(lua, "text", luaText);
+  if (luaL_loadbuffer(lua, source.c_str(), source.length(), "@main.lua") != LUA_OK ||
+      lua_pcall(lua, 0, 0, 0) != LUA_OK) {
+    scriptError();
+    return;
+  }
+  callScript("start");
+  logHeap("after start()");
 }
 
 void setup() {
@@ -124,22 +153,14 @@ void setup() {
 
   // The SD card shares the display's SPI bus; the SDK expects it set up first.
   const bool card = SdMan.begin();
-  const String source = card ? SdMan.readFile(SCRIPT_PATH) : String();
 
   display.begin();
   gfx.setTextColor(1);
   gfx.setTextWrap(false);
-  if (!card) {
-    drawError("No SD card", "Insert a card with /apps/hello/main.lua");
-  } else if (source.isEmpty()) {
-    drawError("No script", "Add /apps/hello/main.lua to the SD card");
+  if (card) {
+    openApp("hello");
   } else {
-    startLua(source);
-    logHeap("after running main.lua");
-  }
-  if (lua) {
-    callScript("start");
-    logHeap("after start()");
+    drawError("No SD card", "Insert a card with apps in /apps");
   }
   display.displayBuffer(EInkDisplay::FULL_REFRESH);
 
@@ -159,12 +180,12 @@ constexpr AppButton APP_BUTTONS[] = {
 void loop() {
   input.update();
   if (input.wasPressed(InputManager::BTN_POWER)) powerOff();
-  if (lua) {
-    for (const AppButton& button : APP_BUTTONS) {
-      if (!input.wasPressed(button.index)) continue;
-      callScript("button", button.name);
-      display.displayBuffer(EInkDisplay::FAST_REFRESH);
-      logHeap("after button()");
-    }
+  for (const AppButton& button : APP_BUTTONS) {
+    if (!lua || !input.wasPressed(button.index)) continue;
+    drawn = false;
+    callScript("button", button.name);
+    // An error draws its own screen and stops the app.
+    if (drawn || !lua) display.displayBuffer(EInkDisplay::FAST_REFRESH);
+    logHeap("after button()");
   }
 }
