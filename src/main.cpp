@@ -140,6 +140,8 @@ void setup() {
   }
   if (cause != ESP_SLEEP_WAKEUP_UNDEFINED) wakes++;
   Serial.printf("woke: %s, wakes: %lu\n", reason, (unsigned long)wakes);
+  Serial.printf("heap at boot: free %lu, min free %lu\n", (unsigned long)ESP.getFreeHeap(),
+                (unsigned long)ESP.getMinFreeHeap());
 
   // The SD card shares the display's SPI bus; the SDK expects it set up first.
   const LoadResult result = loadConfigs();
