@@ -22,6 +22,10 @@ lua_State* lua = nullptr;
 bool drawn = false;
 // Set by quit(); acted on once the app's function returns.
 bool quitRequested = false;
+// The app's timer: timer() is called every timerPeriod ms (0 means off).
+// timerLast moves on by whole periods, so the ticks don't drift.
+unsigned long timerPeriod = 0;
+unsigned long timerLast = 0;
 
 // Lua: clear() makes the whole screen white.
 int luaClear(lua_State* L) {
@@ -63,6 +67,16 @@ int luaAutoOff(lua_State* L) {
   const lua_Integer minutes = luaL_checkinteger(L, 1);
   luaL_argcheck(L, minutes >= 0, 1, "must be 0 or more");
   setAutoOff(minutes);
+  return 0;
+}
+
+// Lua: settimer(seconds) calls the app's timer() every that many seconds; 0 stops it.
+int luaSetTimer(lua_State* L) {
+  const lua_Integer seconds = luaL_checkinteger(L, 1);
+  // A day at most, so the period fits in millis().
+  luaL_argcheck(L, seconds >= 0 && seconds <= 86400, 1, "must be 0 to 86400");
+  timerPeriod = seconds * 1000;
+  timerLast = millis();
   return 0;
 }
 
@@ -120,6 +134,7 @@ AppResult appOpen(const String& name) {
   lua_register(lua, "rect", luaRect);
   lua_register(lua, "quit", luaQuit);
   lua_register(lua, "autooff", luaAutoOff);
+  lua_register(lua, "settimer", luaSetTimer);
   if (luaL_loadbuffer(lua, source.c_str(), source.length(), "@main.lua") != LUA_OK ||
       lua_pcall(lua, 0, 0, 0) != LUA_OK) {
     scriptError();
@@ -132,6 +147,7 @@ AppResult appOpen(const String& name) {
 }
 
 void appClose() {
+  timerPeriod = 0;
   if (!lua) return;
   lua_close(lua);
   lua = nullptr;
@@ -144,6 +160,14 @@ AppResult appButton(const char* name) {
   }
   const AppResult result = call("button", name);
   logHeap("after button()");
+  return result;
+}
+
+AppResult appTimer() {
+  if (!lua || timerPeriod == 0 || millis() - timerLast < timerPeriod) return AppResult::Unchanged;
+  timerLast += timerPeriod;
+  const AppResult result = call("timer");
+  logHeap("after timer()");
   return result;
 }
 

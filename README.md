@@ -88,6 +88,7 @@ The script can define two functions, which the firmware calls:
 
 - `start()`: when the app opens. The screen is blank.
 - `button(name)`: when a button other than Power is pressed. `name` is `"back"`, `"confirm"`, `"left"`, `"right"`, `"up"` or `"down"`. `"back"` comes when the button is released.
+- `timer()`: every time the timer set with `settimer()` goes off.
 
 Opening an app always starts it from scratch, also when coming back to it from the launcher.
 
@@ -98,8 +99,9 @@ The script can call:
 - `rect(x, y, w, h)`: draws a filled black rectangle with its top-left corner at `x`, `y`.
 - `quit()`: leaves the app for the launcher, usually on Back.
 - `autooff(minutes)`: powers the device off after that many minutes without a button press. The default is 5; `0` means never. It goes back to 5 when another app opens.
+- `settimer(seconds)`: calls `timer()` every that many seconds, until `settimer(0)` or the app closes. Calling it again starts the count over. The device stays awake meanwhile, and timer calls don't count as button presses for auto-off.
 
-After `start()` or `button()`, the firmware refreshes the screen if the app drew something. Keep the top-right corner free: the firmware draws there.
+After `start()`, `button()` or `timer()`, the firmware refreshes the screen if the app drew something. Keep the top-right corner free: the firmware draws there.
 
 Holding Back for 3 seconds leaves any app. If the script has an error, the screen shows it and Back opens the launcher. See [docs/scripting.md](docs/scripting.md) for what Lua costs in memory and flash.
 

@@ -20,5 +20,7 @@ AppResult appOpen(const String& name);
 void appClose();
 // Sends a button to the app's button(name).
 AppResult appButton(const char* name);
+// Calls the app's timer() if the timer set with settimer() is due.
+AppResult appTimer();
 
 void logHeap(const char* stage);

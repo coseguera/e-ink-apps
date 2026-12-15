@@ -36,20 +36,25 @@ void showApp(const String& name) {
   if (appOpen(name) == AppResult::Quit) showLauncher();
 }
 
+// After the app was called: refreshes the screen if it changed, or opens the launcher if the app quit.
+void afterApp(AppResult result) {
+  if (result == AppResult::Unchanged) return;
+  if (result == AppResult::Quit) showLauncher();
+  refresh();
+}
+
 // Sends a button to the launcher or the app, and refreshes the screen if it changed.
 void press(const char* name) {
-  if (inLauncher) {
-    String app;
-    const LauncherResult result = launcherButton(name, app);
-    if (result == LauncherResult::Unchanged) return;
-    if (result == LauncherResult::Open) {
-      if (app != currentApp) SdMan.writeFile(LAST_APP_PATH, app);
-      showApp(app);
-    }
-  } else {
-    const AppResult result = appButton(name);
-    if (result == AppResult::Unchanged) return;
-    if (result == AppResult::Quit) showLauncher();
+  if (!inLauncher) {
+    afterApp(appButton(name));
+    return;
+  }
+  String app;
+  const LauncherResult result = launcherButton(name, app);
+  if (result == LauncherResult::Unchanged) return;
+  if (result == LauncherResult::Open) {
+    if (app != currentApp) SdMan.writeFile(LAST_APP_PATH, app);
+    showApp(app);
   }
   refresh();
 }
@@ -122,6 +127,8 @@ void loop() {
   for (const Button& button : BUTTONS) {
     if (input.wasPressed(button.index)) press(button.name);
   }
+  // Timer ticks aren't button presses, so they don't hold off auto-off.
+  if (!inLauncher) afterApp(appTimer());
   // Lets the CPU idle between button checks.
   delay(10);
 }
