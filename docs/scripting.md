@@ -17,7 +17,7 @@ Lua works on the X4. A script on the SD card draws text and reacts to buttons. L
 
 - The script defines `start()` and `button(name)`, the names from the lifecycle in #15. `name` is `"back"`, `"confirm"`, `"left"`, `"right"`, `"up"` or `"down"`. Power stays with the runtime.
 - The script draws with one native function, `text(x, y, s)`.
-- The runtime clears the screen before each call and refreshes it after. This rule is only for the spike. #15 has the app "ask for a redraw", with the runtime choosing the refresh type, so #17 decides between the two.
+- The runtime clears the screen before each call and refreshes it after. This rule is only for the spike. #15 has the app "ask for a redraw", with the runtime choosing the refresh type, so #17 decides between the two. #17 chose: the app clears the screen with `clear()`, and the runtime refreshes after each call if the app drew something (see the README).
 - On a Lua error, the screen shows "Script error" and the message, with the line number. Tested with `presses + nil` in `button()`: every press showed `main.lua:9: attempt to perform arithmetic on a nil value`, and the device kept running.
 
 ## Memory
