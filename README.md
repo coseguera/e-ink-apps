@@ -2,8 +2,7 @@
 
 Custom firmware for the Xteink X4 e-ink reader that turns it into an app/widget display.
 
-- Apps come in **kinds** (like classes) and **instances** (like objects). Each instance has its own name and its own JSON config on the SD card (`/apps/*.json`).
-- Next/previous buttons cycle through instances. Only the instance on screen refreshes, on its own interval.
+- The firmware is a runtime. Apps are Lua scripts on the SD card. The design is in [#15](../../issues/15).
 - Built with PlatformIO + Arduino on top of the [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk).
 
 Work is tracked in [issues](../../issues), implemented one at a time.
@@ -68,20 +67,18 @@ esptool --port /dev/cu.usbmodemXXXX --baud 460800 write-flash 0 backup/x4-stock-
 
 ## SD card
 
-Each app instance is one JSON file in the `/apps` folder of the SD card. To try it, copy the `sd-card/apps` folder to the root of the card.
+The firmware runs `/apps/hello/main.lua` from the SD card. To try it, copy the `sd-card/apps` folder to the root of the card.
 
-```json
-{
-  "kind": "rotating-text",
-  "name": "Greeting"
-}
-```
+The script can define two functions, which the firmware calls:
 
-- `kind` (required): which app shows this instance.
-- `name` (optional): defaults to the file name without `.json`.
-- Any other fields belong to that kind.
+- `start()`: once, when the device starts or wakes.
+- `button(name)`: when a button other than Power is pressed. `name` is `"back"`, `"confirm"`, `"left"`, `"right"`, `"up"` or `"down"`.
 
-On every start and wake, the screen lists the apps it loaded. Files with invalid JSON or no `kind` are listed as skipped. If there's no card, no `/apps` folder, or no `.json` files, the screen says so instead.
+The firmware clears the screen before each call and refreshes it after. The script draws with:
+
+- `text(x, y, s)`: draws `s` with its baseline at `y`. The screen is 800x480.
+
+If there's no card or no script, or the script has an error, the screen says so. See [docs/scripting.md](docs/scripting.md) for what Lua costs in memory and flash.
 
 ## Buttons
 

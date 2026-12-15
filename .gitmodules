@@ -1,3 +1,6 @@
 [submodule "freeink-sdk"]
 	path = freeink-sdk
 	url = https://github.com/Free-Ink/freeink-sdk
+[submodule "lib/lua/lua"]
+	path = lib/lua/lua
+	url = https://github.com/lua/lua
