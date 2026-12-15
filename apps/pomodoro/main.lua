@@ -21,13 +21,11 @@ end
 
 local function drawRunning()
   clear()
-  text(24, 60, left .. " min left")
   for i = 0, left - 1 do
     local x = 24 + (i % PER_ROW) * (SIZE + GAP)
     local y = 100 + (i // PER_ROW) * (SIZE + GAP)
     rect(x, y, SIZE, SIZE)
   end
-  text(24, 430, "Back or Confirm: cancel")
 end
 
 local function drawAsking()
