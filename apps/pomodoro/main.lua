@@ -6,17 +6,18 @@ local ago = 0
 
 -- Turns itself off this many minutes after the time is up.
 local OFF_AFTER = 30
--- One square per minute left, 20 per row.
-local PER_ROW = 20
-local SIZE = 30
+-- One square per minute left, 10 per row, so 120 minutes fit in 12 rows.
+local PER_ROW = 10
+local SIZE = 36
 local GAP = 8
 
 local function drawSetup()
   clear()
   text(40, 60, "Pomodoro")
   text(40, 220, minutes .. " min")
-  text(40, 380, "Left/Right: 10 min, Up/Down: 1 min")
-  text(40, 430, "Confirm: start, Back: quit")
+  text(40, 640, "Left/Right: 10 min")
+  text(40, 690, "Up/Down: 1 min")
+  text(40, 740, "Confirm: start, Back: quit")
 end
 
 local function drawRunning()
@@ -31,14 +32,15 @@ end
 local function drawAsking()
   clear()
   text(40, 200, "Cancel the timer?")
-  text(40, 280, "Confirm: yes, Back or Power: no")
+  text(40, 280, "Confirm: yes")
+  text(40, 330, "Back or Power: no")
 end
 
 local function drawDone()
   clear()
   text(40, 200, "Done " .. ago .. " min ago")
   text(40, 280, "Turns off after " .. OFF_AFTER .. " min")
-  text(40, 430, "Back or Confirm: new timer")
+  text(40, 740, "Back or Confirm: new timer")
 end
 
 local function toSetup()
