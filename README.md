@@ -28,7 +28,7 @@ pio run
 
 ## Flash
 
-1. Connect the X4 over USB-C and make sure it's **awake**. The device only shows up over USB while it's awake: in deep sleep the port disappears. Once plugged in, it stays awake. If it was asleep, press Down to wake it, or wait up to a minute (see [docs/sleep.md](docs/sleep.md)).
+1. Connect the X4 over USB-C and make sure it's **on**: if the screen shows OFF in the top-right corner, press Power. The device only shows up over USB while it's on.
 2. Find the port. On macOS it's named `/dev/cu.usbmodem…`:
    ```sh
    ls /dev/cu.usbmodem*
@@ -67,18 +67,44 @@ esptool --port /dev/cu.usbmodemXXXX --baud 460800 write-flash 0 backup/x4-stock-
 
 ## SD card
 
-The firmware runs `/apps/hello/main.lua` from the SD card. To try it, copy the `sd-card/apps` folder to the root of the card.
+Each folder in `/apps` on the SD card is an app, with its Lua script in `main.lua`:
+
+```
+/apps/hello/main.lua
+/apps/counter/main.lua
+```
+
+To try the sample apps, copy the `sd-card/apps` folder to the root of the card. Adding an app means copying its folder; the firmware doesn't change.
+
+### Launcher
+
+The launcher lists the app folders, A to Z. Up/Down move, Confirm opens an app, Back returns to the current app. It shows up to 9 apps (scrolling is [#23](../../issues/23)).
+
+At power on the device opens the last app opened from the launcher. Its name is saved in `/last-app.txt` on the card. If there's no such file, or the app is gone, it starts in the launcher.
+
+### Writing an app
 
 The script can define two functions, which the firmware calls:
 
-- `start()`: once, when the device starts or wakes.
-- `button(name)`: when a button other than Power is pressed. `name` is `"back"`, `"confirm"`, `"left"`, `"right"`, `"up"` or `"down"`.
+- `start()`: when the app opens. The screen is blank.
+- `button(name)`: when a button other than Power is pressed. `name` is `"back"`, `"confirm"`, `"left"`, `"right"`, `"up"` or `"down"`. `"back"` comes when the button is released.
 
-The firmware clears the screen before each call and refreshes it after. The script draws with:
+Opening an app always starts it from scratch, also when coming back to it from the launcher.
 
+The script can call:
+
+- `clear()`: makes the whole screen white.
 - `text(x, y, s)`: draws `s` with its baseline at `y`. The screen is 800x480.
+- `quit()`: leaves the app for the launcher, usually on Back.
+- `autooff(minutes)`: powers the device off after that many minutes without a button press. The default is 5; `0` means never. It goes back to 5 when another app opens.
 
-If there's no card or no script, or the script has an error, the screen says so. See [docs/scripting.md](docs/scripting.md) for what Lua costs in memory and flash.
+After `start()` or `button()`, the firmware refreshes the screen if the app drew something. Keep the top-right corner free: the firmware draws there.
+
+Holding Back for 3 seconds leaves any app. If the script has an error, the screen shows it and Back opens the launcher. See [docs/scripting.md](docs/scripting.md) for what Lua costs in memory and flash.
+
+### Power
+
+Power draws a small OFF in the top-right corner and turns the device off. The screen keeps the image. On USB the device can't turn off: it keeps showing OFF and waits for Power.
 
 ## Buttons
 
@@ -97,3 +123,4 @@ Physical button → FreeInk SDK event (`InputManager::BTN_*`):
 - **Next:** `BTN_DOWN`
 - **Previous:** `BTN_UP`
 - **Power** turns the device off.
+- **Back**, held for 3 seconds, opens the launcher.

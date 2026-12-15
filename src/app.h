@@ -1,0 +1,24 @@
+#pragma once
+
+#include <WString.h>
+
+// Runs one Lua app at a time, from /apps/<name>/main.lua.
+// Apps only draw into the framebuffer; the caller refreshes the screen.
+
+String appScriptPath(const String& name);
+bool appExists(const String& name);
+
+enum class AppResult {
+  Unchanged,
+  Drawn,
+  // The app called quit(), or it can't handle Back (error screen, no button()).
+  Quit,
+};
+
+// Starts the app from scratch on a blank screen. Script errors are drawn on the screen.
+AppResult appOpen(const String& name);
+void appClose();
+// Sends a button to the app's button(name).
+AppResult appButton(const char* name);
+
+void logHeap(const char* stage);

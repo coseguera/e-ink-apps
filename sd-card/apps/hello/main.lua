@@ -6,7 +6,12 @@ function start()
 end
 
 function button(name)
+  if name == "back" then
+    quit()
+    return
+  end
   presses = presses + 1
+  clear()
   text(40, 200, "Hello from Lua")
   text(40, 280, "Pressed " .. name .. " (" .. presses .. ")")
 end
