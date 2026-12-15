@@ -6,9 +6,7 @@
 #include <Fonts/FreeSansBold18pt7b.h>
 #include <Fonts/FreeSansBold24pt7b.h>
 #include <InputManager.h>
-#include <PowerManager.h>
 #include <SDCardManager.h>
-#include <esp_sleep.h>
 
 // Without this, luaconf.h misses LLONG_MAX in C++ and stops the build.
 #include <climits>
@@ -19,7 +17,6 @@ extern "C" {
 #include <lualib.h>
 }
 
-constexpr uint64_t SLEEP_SECONDS = 60;
 constexpr const char* SCRIPT_PATH = "/apps/hello/main.lua";
 
 // Pin arguments are ignored; the SDK takes pins from the X4 board profile.
@@ -41,41 +38,12 @@ class Canvas : public Adafruit_GFX {
 Canvas gfx;
 InputManager input;
 
-// RTC memory survives deep sleep, but not a power-off.
-RTC_DATA_ATTR uint32_t wakes = 0;
-
-constexpr uint64_t LADDER_PINS = (1ULL << InputManager::BUTTON_ADC_PIN_1) | (1ULL << InputManager::BUTTON_ADC_PIN_2);
-
-// The board's USB-detect pin: sees 5 V from any USB cable, even a plain charger.
-bool usbPower() {
-  const bool high = digitalRead(BoardConfig::ACTIVE.usbDetect) == HIGH;
-  return high == BoardConfig::ACTIVE.usbDetectActiveHigh;
-}
-
 void powerOff() {
   // E-ink keeps the image without power, so the last screen stays visible.
   // Releasing the latch cuts battery power; on USB the chip stays powered.
   display.deepSleep();
   Serial.flush();
   digitalWrite(BoardConfig::ACTIVE.power.latch0, LOW);
-}
-
-void sleep() {
-  Serial.printf("sleeping %llu s\n", SLEEP_SECONDS);
-  Serial.flush();
-  display.deepSleep();
-  // Keep the battery switch on while asleep, or the X4 turns itself off.
-  gpio_hold_en(static_cast<gpio_num_t>(BoardConfig::ACTIVE.power.latch0));
-  esp_sleep_enable_timer_wakeup(SLEEP_SECONDS * 1000000);
-  freeink::PowerManager::waitForPowerButtonRelease();
-  freeink::PowerManager::armPowerButtonWakeup();
-  // The button reader leaves the ladder pins in analog mode, which disables
-  // their digital input: asleep they would read LOW and wake at once.
-  pinMode(InputManager::BUTTON_ADC_PIN_1, INPUT);
-  pinMode(InputManager::BUTTON_ADC_PIN_2, INPUT);
-  // A ladder pin only reads LOW for the button that pulls it close to 0 V.
-  freeink::PowerManager::armWakeOnPins(LADDER_PINS, /*wakeLow=*/true);
-  freeink::PowerManager::deepSleep();
 }
 
 lua_State* lua = nullptr;
@@ -152,28 +120,6 @@ void callScript(const char* function, const char* arg = nullptr) {
 void setup() {
   BoardConfig::holdPowerRails();
   Serial.begin(115200);
-  pinMode(BoardConfig::ACTIVE.usbDetect, INPUT);
-
-  const esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
-  const uint64_t wakePins = cause == ESP_SLEEP_WAKEUP_GPIO ? esp_sleep_get_gpio_wakeup_status() : 0;
-
-  // Power pressed while asleep: switch off. The screen is already asleep and
-  // still shows the last image, so only the battery needs cutting.
-  if (wakePins & (1ULL << BoardConfig::ACTIVE.input.power)) {
-    digitalWrite(BoardConfig::ACTIVE.power.latch0, LOW);
-    while (true) delay(1000);
-  }
-
-  char reason[32] = "power-on";
-  if (cause == ESP_SLEEP_WAKEUP_TIMER) strcpy(reason, "timer");
-  if (cause == ESP_SLEEP_WAKEUP_GPIO) {
-    strcpy(reason, "GPIO");
-    for (int pin = 0; pin < 6; pin++) {
-      if (wakePins & (1ULL << pin)) snprintf(reason + strlen(reason), sizeof(reason) - strlen(reason), " %d", pin);
-    }
-  }
-  if (cause != ESP_SLEEP_WAKEUP_UNDEFINED) wakes++;
-  Serial.printf("woke: %s, wakes: %lu\n", reason, (unsigned long)wakes);
   logHeap("at boot");
 
   // The SD card shares the display's SPI bus; the SDK expects it set up first.
@@ -195,8 +141,7 @@ void setup() {
     callScript("start");
     logHeap("after start()");
   }
-  // The SDK turns the first refresh after a restart into HALF anyway (one blink).
-  display.displayBuffer(cause == ESP_SLEEP_WAKEUP_UNDEFINED ? EInkDisplay::FULL_REFRESH : EInkDisplay::HALF_REFRESH);
+  display.displayBuffer(EInkDisplay::FULL_REFRESH);
 
   input.begin();
 }
@@ -222,5 +167,4 @@ void loop() {
       logHeap("after button()");
     }
   }
-  if (!usbPower()) sleep();
 }
