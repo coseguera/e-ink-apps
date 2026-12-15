@@ -84,6 +84,7 @@ void logHeap(const char* stage) {
   Serial.printf("heap %s: free %lu, min free %lu", stage, (unsigned long)ESP.getFreeHeap(),
                 (unsigned long)ESP.getMinFreeHeap());
   if (lua) Serial.printf(", lua %d bytes", lua_gc(lua, LUA_GCCOUNT, 0) * 1024 + lua_gc(lua, LUA_GCCOUNTB, 0));
+  Serial.printf(", stack left %u", uxTaskGetStackHighWaterMark(nullptr));
   Serial.println();
 }
 
