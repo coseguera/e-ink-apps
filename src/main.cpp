@@ -8,6 +8,9 @@
 #include <InputManager.h>
 #include <SDCardManager.h>
 
+#include <algorithm>
+#include <vector>
+
 // Without this, luaconf.h misses LLONG_MAX in C++ and stops the build.
 #include <climits>
 
@@ -18,6 +21,10 @@ extern "C" {
 }
 
 constexpr const char* APPS_DIR = "/apps";
+// Holding Back this long leaves any app.
+constexpr unsigned long LONG_PRESS_MS = 3000;
+// Rows that fit on the launcher screen. Scrolling is #23.
+constexpr int LAUNCHER_ROWS = 9;
 
 // Pin arguments are ignored; the SDK takes pins from the X4 board profile.
 EInkDisplay display(8, 10, 21, 4, 5, 6);
@@ -71,6 +78,9 @@ void drawError(const char* title, const char* message) {
 }
 
 String currentApp;
+bool inLauncher = false;
+// Set by quit(); the runtime opens the launcher once the app's callback returns.
+bool quitRequested = false;
 // Set by the draw functions, so the runtime only refreshes when the screen changed.
 bool drawn = false;
 
@@ -89,6 +99,12 @@ int luaText(lua_State* L) {
   gfx.setCursor(x, y);
   gfx.print(text);
   drawn = true;
+  return 0;
+}
+
+// Lua: quit() leaves the app for the launcher.
+int luaQuit(lua_State* L) {
+  quitRequested = true;
   return 0;
 }
 
@@ -122,9 +138,69 @@ void callScript(const char* function, const char* arg = nullptr) {
   if (lua_pcall(lua, args, 0, 0) != LUA_OK) scriptError();
 }
 
+void refresh() { display.displayBuffer(EInkDisplay::FAST_REFRESH); }
+
+// App folders that have a main.lua, A to Z.
+std::vector<String> listApps() {
+  std::vector<String> apps;
+  FsFile dir = SdMan.open(APPS_DIR);
+  if (!dir || !dir.isDirectory()) return apps;
+  char name[64];
+  for (FsFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
+    // Skips hidden folders, like the ones macOS adds to the card.
+    if (entry.isDirectory() && entry.getName(name, sizeof(name)) && name[0] != '.' &&
+        SdMan.exists(scriptPath(name).c_str())) {
+      apps.emplace_back(name);
+    }
+    entry.close();
+  }
+  dir.close();
+  std::sort(apps.begin(), apps.end(), [](const String& a, const String& b) { return strcasecmp(a.c_str(), b.c_str()) < 0; });
+  return apps;
+}
+
+std::vector<String> apps;
+int selected = 0;
+
+void drawLauncher() {
+  display.clearScreen();
+  gfx.setFont(&FreeSansBold18pt7b);
+  gfx.setCursor(40, 60);
+  gfx.print("Apps");
+  gfx.setFont(&FreeSans18pt7b);
+  if (apps.empty()) {
+    gfx.setCursor(40, 120);
+    gfx.print("No apps in /apps on the SD card");
+    return;
+  }
+  for (int i = 0; i < (int)apps.size() && i < LAUNCHER_ROWS; i++) {
+    const int y = 120 + i * 40;
+    if (i == selected) {
+      gfx.setCursor(40, y);
+      gfx.print(">");
+    }
+    gfx.setCursor(80, y);
+    gfx.print(apps[i]);
+  }
+}
+
+// Stops the current app and lists the apps, with the cursor on the current one.
+void openLauncher() {
+  closeApp();
+  inLauncher = true;
+  apps = listApps();
+  selected = 0;
+  for (int i = 0; i < (int)apps.size() && i < LAUNCHER_ROWS; i++) {
+    if (apps[i] == currentApp) selected = i;
+  }
+  drawLauncher();
+}
+
 // Starts the app from scratch on a blank screen. The caller refreshes the screen.
 void openApp(const String& app) {
   closeApp();
+  inLauncher = false;
+  quitRequested = false;
   currentApp = app;
   display.clearScreen();
   const String path = scriptPath(app);
@@ -137,6 +213,7 @@ void openApp(const String& app) {
   luaL_openlibs(lua);
   lua_register(lua, "clear", luaClear);
   lua_register(lua, "text", luaText);
+  lua_register(lua, "quit", luaQuit);
   if (luaL_loadbuffer(lua, source.c_str(), source.length(), "@main.lua") != LUA_OK ||
       lua_pcall(lua, 0, 0, 0) != LUA_OK) {
     scriptError();
@@ -144,6 +221,65 @@ void openApp(const String& app) {
   }
   callScript("start");
   logHeap("after start()");
+  if (lua && quitRequested) openLauncher();
+}
+
+void launcherButton(const char* name) {
+  const int rows = std::min((int)apps.size(), LAUNCHER_ROWS);
+  if (strcmp(name, "up") == 0 && selected > 0) {
+    selected--;
+  } else if (strcmp(name, "down") == 0 && selected + 1 < rows) {
+    selected++;
+  } else if (strcmp(name, "confirm") == 0 && rows > 0) {
+    openApp(apps[selected]);
+    refresh();
+    return;
+  } else if (strcmp(name, "back") == 0 && !currentApp.isEmpty()) {
+    openApp(currentApp);
+    refresh();
+    return;
+  } else {
+    return;
+  }
+  drawLauncher();
+  refresh();
+}
+
+bool hasButtonFunction() {
+  lua_getglobal(lua, "button");
+  const bool found = lua_isfunction(lua, -1);
+  lua_pop(lua, 1);
+  return found;
+}
+
+void appButton(const char* name) {
+  // An app on its error screen, or without button(), can't leave by itself.
+  if (!lua || !hasButtonFunction()) {
+    if (strcmp(name, "back") == 0) {
+      openLauncher();
+      refresh();
+    }
+    return;
+  }
+  drawn = false;
+  quitRequested = false;
+  callScript("button", name);
+  logHeap("after button()");
+  if (lua && quitRequested) {
+    openLauncher();
+    refresh();
+  } else if (drawn || !lua) {
+    // An error draws its own screen and stops the app.
+    refresh();
+  }
+}
+
+void press(const char* name) {
+  if (inLauncher) {
+    launcherButton(name);
+  } else {
+    appButton(name);
+  }
 }
 
 void setup() {
@@ -158,7 +294,7 @@ void setup() {
   gfx.setTextColor(1);
   gfx.setTextWrap(false);
   if (card) {
-    openApp("hello");
+    openLauncher();
   } else {
     drawError("No SD card", "Insert a card with apps in /apps");
   }
@@ -168,24 +304,35 @@ void setup() {
 }
 
 // Power stays with the runtime; the other buttons go to the script's button(name).
+// Back is handled on its own, in loop().
 struct AppButton {
   uint8_t index;
   const char* name;
 };
 constexpr AppButton APP_BUTTONS[] = {
-    {InputManager::BTN_BACK, "back"}, {InputManager::BTN_CONFIRM, "confirm"}, {InputManager::BTN_LEFT, "left"},
-    {InputManager::BTN_RIGHT, "right"}, {InputManager::BTN_UP, "up"},       {InputManager::BTN_DOWN, "down"},
+    {InputManager::BTN_CONFIRM, "confirm"}, {InputManager::BTN_LEFT, "left"}, {InputManager::BTN_RIGHT, "right"},
+    {InputManager::BTN_UP, "up"},           {InputManager::BTN_DOWN, "down"},
 };
+
+// Back was held long enough to open the launcher, so its release isn't a press.
+bool backHeld = false;
 
 void loop() {
   input.update();
   if (input.wasPressed(InputManager::BTN_POWER)) powerOff();
+  // A short Back is sent when it's released, so it can be told apart from a long one.
+  if (input.isPressed(InputManager::BTN_BACK) && !backHeld && input.getHeldTime() >= LONG_PRESS_MS) {
+    backHeld = true;
+    if (!inLauncher) {
+      openLauncher();
+      refresh();
+    }
+  }
+  if (input.wasReleased(InputManager::BTN_BACK)) {
+    if (!backHeld) press("back");
+    backHeld = false;
+  }
   for (const AppButton& button : APP_BUTTONS) {
-    if (!lua || !input.wasPressed(button.index)) continue;
-    drawn = false;
-    callScript("button", button.name);
-    // An error draws its own screen and stops the app.
-    if (drawn || !lua) display.displayBuffer(EInkDisplay::FAST_REFRESH);
-    logHeap("after button()");
+    if (input.wasPressed(button.index)) press(button.name);
   }
 }
