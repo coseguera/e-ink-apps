@@ -4,7 +4,10 @@
 #include <EInkDisplay.h>
 #include <Fonts/FreeSansBold24pt7b.h>
 #include <InputManager.h>
-#include <driver/usb_serial_jtag.h>
+#include <PowerManager.h>
+#include <esp_sleep.h>
+
+constexpr uint64_t SLEEP_SECONDS = 60;
 
 // Pin arguments are ignored; the SDK takes pins from the X4 board profile.
 EInkDisplay display(8, 10, 21, 4, 5, 6);
@@ -25,44 +28,13 @@ class Canvas : public Adafruit_GFX {
 Canvas gfx;
 InputManager input;
 
-const char* lastButton = "-";
-bool shownUsbPower = false;
-bool shownUsbData = false;
+// RTC memory survives deep sleep, but not a power-off.
+RTC_DATA_ATTR uint32_t wakes = 0;
 
 // The board's USB-detect pin: sees 5 V from any USB cable, even a plain charger.
 bool usbPower() {
   const bool high = digitalRead(BoardConfig::ACTIVE.usbDetect) == HIGH;
   return high == BoardConfig::ACTIVE.usbDetectActiveHigh;
-}
-
-// True only while a computer is actively talking to the chip over USB.
-bool usbData() { return usb_serial_jtag_is_connected(); }
-
-void draw(EInkDisplay::RefreshMode mode) {
-  shownUsbPower = usbPower();
-  shownUsbData = usbData();
-  display.clearScreen();
-  gfx.setCursor(150, 170);
-  gfx.printf("button: %s", lastButton);
-  gfx.setCursor(150, 255);
-  gfx.printf("USB power: %s", shownUsbPower ? "yes" : "no");
-  gfx.setCursor(150, 340);
-  gfx.printf("USB data: %s", shownUsbData ? "yes" : "no");
-  display.displayBuffer(mode);
-  Serial.printf("button: %s, USB power: %d, USB data: %d\n", lastButton, shownUsbPower, shownUsbData);
-}
-
-void setup() {
-  BoardConfig::holdPowerRails();
-  Serial.begin(115200);
-  pinMode(BoardConfig::ACTIVE.usbDetect, INPUT);
-
-  display.begin();
-  gfx.setFont(&FreeSansBold24pt7b);
-  gfx.setTextColor(1);
-  draw(EInkDisplay::FULL_REFRESH);
-
-  input.begin();
 }
 
 void powerOff() {
@@ -73,15 +45,52 @@ void powerOff() {
   digitalWrite(BoardConfig::ACTIVE.power.latch0, LOW);
 }
 
+void sleep() {
+  Serial.printf("sleeping %llu s\n", SLEEP_SECONDS);
+  Serial.flush();
+  display.deepSleep();
+  // Keep the battery switch on while asleep, or the X4 turns itself off.
+  gpio_hold_en(static_cast<gpio_num_t>(BoardConfig::ACTIVE.power.latch0));
+  esp_sleep_enable_timer_wakeup(SLEEP_SECONDS * 1000000);
+  freeink::PowerManager::waitForPowerButtonRelease();
+  freeink::PowerManager::armPowerButtonWakeup();
+  freeink::PowerManager::deepSleep();
+}
+
+void setup() {
+  BoardConfig::holdPowerRails();
+  Serial.begin(115200);
+  pinMode(BoardConfig::ACTIVE.usbDetect, INPUT);
+
+  const esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+  // Power pressed while asleep: switch off. The screen is already asleep and
+  // still shows the last image, so only the battery needs cutting.
+  if (cause == ESP_SLEEP_WAKEUP_GPIO) {
+    digitalWrite(BoardConfig::ACTIVE.power.latch0, LOW);
+    while (true) delay(1000);
+  }
+
+  const char* reason = cause == ESP_SLEEP_WAKEUP_TIMER ? "timer" : "power-on";
+  if (cause == ESP_SLEEP_WAKEUP_TIMER) wakes++;
+
+  display.begin();
+  display.clearScreen();
+  gfx.setFont(&FreeSansBold24pt7b);
+  gfx.setTextColor(1);
+  gfx.setCursor(150, 170);
+  gfx.printf("woke: %s", reason);
+  gfx.setCursor(150, 255);
+  gfx.printf("timer wakes: %lu", (unsigned long)wakes);
+  gfx.setCursor(150, 340);
+  gfx.printf("USB: %s", usbPower() ? "yes, stay awake" : "no, sleep 60 s");
+  display.displayBuffer(EInkDisplay::FULL_REFRESH);
+  Serial.printf("woke: %s, timer wakes: %lu\n", reason, (unsigned long)wakes);
+
+  input.begin();
+}
+
 void loop() {
   input.update();
-  for (uint8_t button = 0; button <= InputManager::BTN_POWER; button++) {
-    if (input.wasPressed(button)) {
-      lastButton = InputManager::getButtonName(button);
-      draw(EInkDisplay::FAST_REFRESH);
-    }
-  }
   if (input.wasPressed(InputManager::BTN_POWER)) powerOff();
-
-  if (usbPower() != shownUsbPower || usbData() != shownUsbData) draw(EInkDisplay::FAST_REFRESH);
+  if (!usbPower()) sleep();
 }
