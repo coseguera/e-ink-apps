@@ -13,7 +13,7 @@
 namespace {
 
 // Rows that fit on the screen. Scrolling is #23.
-constexpr int ROWS = 9;
+constexpr int ROWS = 17;
 
 std::vector<String> apps;
 String current;
@@ -48,7 +48,9 @@ void draw() {
   gfx.setFont(&FreeSans18pt7b);
   if (apps.empty()) {
     gfx.setCursor(40, 120);
-    gfx.print("No apps in /apps on the SD card");
+    gfx.print("No apps in /apps");
+    gfx.setCursor(40, 160);
+    gfx.print("on the SD card");
     return;
   }
   for (int i = 0; i < rows(); i++) {
@@ -65,6 +67,7 @@ void draw() {
 }  // namespace
 
 void launcherOpen(const String& currentApp) {
+  gfx.setRotation(PORTRAIT);
   current = currentApp;
   apps = listApps();
   selected = 0;

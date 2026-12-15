@@ -8,6 +8,7 @@ local function draw()
 end
 
 function start()
+  orientation("landscape")
   draw()
 end
 

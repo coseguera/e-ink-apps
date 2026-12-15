@@ -79,7 +79,7 @@ To try the sample apps, copy the `apps` folder to the root of the card. Adding a
 
 ### Launcher
 
-The launcher lists the app folders, A to Z. Up/Down move, Confirm opens an app, Back returns to the current app. It shows up to 9 apps (scrolling is [#23](../../issues/23)).
+The launcher lists the app folders, A to Z. Up/Down move, Confirm opens an app, Back returns to the current app. It shows up to 17 apps (scrolling is [#23](../../issues/23)).
 
 At power on the device opens the last app opened from the launcher. Its name is saved in `/last-app.txt` on the card. If there's no such file, or the app is gone, it starts in the launcher.
 
@@ -96,14 +96,15 @@ Opening an app always starts it from scratch, also when coming back to it from t
 The script can call:
 
 - `clear()`: makes the whole screen white.
-- `text(x, y, s)`: draws `s` with its baseline at `y`. The screen is 800x480.
+- `text(x, y, s)`: draws `s` with its baseline at `y`. The screen is 480x800 in portrait, 800x480 in landscape.
 - `rect(x, y, w, h)`: draws a filled black rectangle with its top-left corner at `x`, `y`.
+- `orientation(name)`: `"portrait"` (the default, the X4 held as a reader with the buttons at the bottom) or `"landscape"` (turned a quarter to the left). Call it in `start()` before drawing: it only changes where the next drawing goes. Apps open in portrait, and the launcher is always portrait. The `counter` app shows in landscape.
 - `quit()`: leaves the app for the launcher, usually on Back.
 - `autooff(minutes)`: powers the device off after that many minutes without a button press. The default is 5; `0` means never. It goes back to 5 when another app opens.
 - `poweroff()`: turns the device off once `button()` or `timer()` returns. Whatever the app drew stays on screen, with the OFF marker.
 - `settimer(seconds)`: calls `timer()` every that many seconds, until `settimer(0)` or the app closes. Calling it again starts the count over. The device stays awake meanwhile, and timer calls don't count as button presses for auto-off.
 
-After `start()`, `button()` or `timer()`, the firmware refreshes the screen if the app drew something. Keep the top-right corner free: the firmware draws there.
+After `start()`, `button()` or `timer()`, the firmware refreshes the screen if the app drew something. Keep the top-right corner free, in either orientation: the firmware draws there.
 
 Holding Back for 3 seconds leaves any app, and holding Power for 3 seconds turns the device off from any app. If the script has an error, the screen shows it, Back opens the launcher and Power turns the device off. See [docs/scripting.md](docs/scripting.md) for what Lua costs in memory and flash.
 
