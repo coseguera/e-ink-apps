@@ -9,7 +9,7 @@
 #include "screen.h"
 
 constexpr const char* LAST_APP_PATH = "/last-app.txt";
-// Holding Back this long leaves any app.
+// Holding Back this long leaves any app, and holding Power this long powers off.
 constexpr unsigned long LONG_PRESS_MS = 3000;
 
 InputManager input;
@@ -19,6 +19,8 @@ String currentApp;
 bool inLauncher = false;
 // Back was held long enough to open the launcher, so its release isn't a press.
 bool backHeld = false;
+// The same for Power. Also set at boot if Power is still held from switching the device on.
+bool powerHeld = false;
 
 // The caller refreshes the screen after these two.
 
@@ -36,20 +38,36 @@ void showApp(const String& name) {
   if (appOpen(name) == AppResult::Quit) showLauncher();
 }
 
+// After the app was called: refreshes the screen if it changed, opens the launcher if the app quit,
+// or powers off.
+void afterApp(AppResult result) {
+  if (result == AppResult::Unchanged) return;
+  if (result == AppResult::PowerOff) {
+    powerOff();
+    return;
+  }
+  if (result == AppResult::Quit) showLauncher();
+  refresh();
+}
+
 // Sends a button to the launcher or the app, and refreshes the screen if it changed.
 void press(const char* name) {
-  if (inLauncher) {
-    String app;
-    const LauncherResult result = launcherButton(name, app);
-    if (result == LauncherResult::Unchanged) return;
-    if (result == LauncherResult::Open) {
-      if (app != currentApp) SdMan.writeFile(LAST_APP_PATH, app);
-      showApp(app);
-    }
-  } else {
-    const AppResult result = appButton(name);
-    if (result == AppResult::Unchanged) return;
-    if (result == AppResult::Quit) showLauncher();
+  // An earlier button in the same loop() may have powered off.
+  if (isPoweredOff()) return;
+  if (inLauncher && strcmp(name, "power") == 0) {
+    powerOff();
+    return;
+  }
+  if (!inLauncher) {
+    afterApp(appButton(name));
+    return;
+  }
+  String app;
+  const LauncherResult result = launcherButton(name, app);
+  if (result == LauncherResult::Unchanged) return;
+  if (result == LauncherResult::Open) {
+    if (app != currentApp) SdMan.writeFile(LAST_APP_PATH, app);
+    showApp(app);
   }
   refresh();
 }
@@ -67,6 +85,19 @@ void handleBack() {
   if (input.wasReleased(InputManager::BTN_BACK)) {
     if (!backHeld) press("back");
     backHeld = false;
+  }
+}
+
+// Power works the same way: a short one goes to the app, and a long one powers off from any app.
+void handlePower() {
+  if (input.isPressed(InputManager::BTN_POWER) && !powerHeld && input.getPowerButtonHeldTime() >= LONG_PRESS_MS) {
+    powerHeld = true;
+    powerOff();
+    return;
+  }
+  if (input.wasReleased(InputManager::BTN_POWER)) {
+    if (!powerHeld) press("power");
+    powerHeld = false;
   }
 }
 
@@ -93,10 +124,11 @@ void setup() {
   refresh(EInkDisplay::FULL_REFRESH);
 
   input.begin();
+  powerHeld = input.isPowerButtonPhysicallyPressed();
   notePress();
 }
 
-// Power stays with the runtime, and Back is handled in handleBack().
+// Back and Power are handled in handleBack() and handlePower().
 struct Button {
   uint8_t index;
   const char* name;
@@ -113,15 +145,19 @@ void loop() {
     if (input.wasPressed(InputManager::BTN_POWER)) ESP.restart();
     return;
   }
-  if (input.wasPressed(InputManager::BTN_POWER) || autoOffDue()) {
+  if (autoOffDue()) {
     powerOff();
     return;
   }
   if (input.wasAnyPressed()) notePress();
+  handlePower();
+  if (isPoweredOff()) return;
   handleBack();
   for (const Button& button : BUTTONS) {
     if (input.wasPressed(button.index)) press(button.name);
   }
+  // Timer ticks aren't button presses, so they don't hold off auto-off.
+  if (!inLauncher && !isPoweredOff()) afterApp(appTimer());
   // Lets the CPU idle between button checks.
   delay(10);
 }

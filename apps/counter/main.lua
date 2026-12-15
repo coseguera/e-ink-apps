@@ -14,6 +14,8 @@ end
 function button(name)
   if name == "back" then
     quit()
+  elseif name == "power" then
+    poweroff()
   elseif name == "up" then
     count = count + 1
     draw()
