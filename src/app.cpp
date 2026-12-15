@@ -41,6 +41,17 @@ int luaText(lua_State* L) {
   return 0;
 }
 
+// Lua: rect(x, y, w, h) draws a filled black rectangle.
+int luaRect(lua_State* L) {
+  const int x = luaL_checkinteger(L, 1);
+  const int y = luaL_checkinteger(L, 2);
+  const int w = luaL_checkinteger(L, 3);
+  const int h = luaL_checkinteger(L, 4);
+  gfx.fillRect(x, y, w, h, 1);
+  drawn = true;
+  return 0;
+}
+
 // Lua: quit() leaves the app for the launcher.
 int luaQuit(lua_State* L) {
   quitRequested = true;
@@ -106,6 +117,7 @@ AppResult appOpen(const String& name) {
   luaL_openlibs(lua);
   lua_register(lua, "clear", luaClear);
   lua_register(lua, "text", luaText);
+  lua_register(lua, "rect", luaRect);
   lua_register(lua, "quit", luaQuit);
   lua_register(lua, "autooff", luaAutoOff);
   if (luaL_loadbuffer(lua, source.c_str(), source.length(), "@main.lua") != LUA_OK ||

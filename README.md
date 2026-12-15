@@ -95,6 +95,7 @@ The script can call:
 
 - `clear()`: makes the whole screen white.
 - `text(x, y, s)`: draws `s` with its baseline at `y`. The screen is 800x480.
+- `rect(x, y, w, h)`: draws a filled black rectangle with its top-left corner at `x`, `y`.
 - `quit()`: leaves the app for the launcher, usually on Back.
 - `autooff(minutes)`: powers the device off after that many minutes without a button press. The default is 5; `0` means never. It goes back to 5 when another app opens.
 
