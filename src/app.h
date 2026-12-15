@@ -17,7 +17,7 @@ enum class AppResult {
   PowerOff,
 };
 
-// Starts the app from scratch on a blank screen. Script errors are drawn on the screen.
+// Starts the app from scratch on a blank screen, in portrait. Script errors are drawn on the screen.
 // poweroff() in start() is ignored.
 AppResult appOpen(const String& name);
 void appClose();

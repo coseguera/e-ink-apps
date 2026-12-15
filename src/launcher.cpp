@@ -67,6 +67,7 @@ void draw() {
 }  // namespace
 
 void launcherOpen(const String& currentApp) {
+  gfx.setRotation(PORTRAIT);
   current = currentApp;
   apps = listApps();
   selected = 0;

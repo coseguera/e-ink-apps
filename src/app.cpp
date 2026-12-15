@@ -58,6 +58,13 @@ int luaRect(lua_State* L) {
   return 0;
 }
 
+// Lua: orientation(name) draws what comes next in "portrait" (480x800) or "landscape" (800x480).
+int luaOrientation(lua_State* L) {
+  static const char* const names[] = {"portrait", "landscape", nullptr};
+  gfx.setRotation(luaL_checkoption(L, 1, nullptr, names) == 0 ? PORTRAIT : LANDSCAPE);
+  return 0;
+}
+
 // Lua: quit() leaves the app for the launcher.
 int luaQuit(lua_State* L) {
   quitRequested = true;
@@ -130,6 +137,7 @@ bool appExists(const String& name) { return !name.isEmpty() && SdMan.exists(appS
 
 AppResult appOpen(const String& name) {
   appClose();
+  gfx.setRotation(PORTRAIT);
   display.clearScreen();
   const String path = appScriptPath(name);
   const String source = SdMan.readFile(path.c_str());
@@ -142,6 +150,7 @@ AppResult appOpen(const String& name) {
   lua_register(lua, "clear", luaClear);
   lua_register(lua, "text", luaText);
   lua_register(lua, "rect", luaRect);
+  lua_register(lua, "orientation", luaOrientation);
   lua_register(lua, "quit", luaQuit);
   lua_register(lua, "poweroff", luaPowerOff);
   lua_register(lua, "autooff", luaAutoOff);
