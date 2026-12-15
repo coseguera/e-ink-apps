@@ -387,4 +387,6 @@ void loop() {
   for (const AppButton& button : APP_BUTTONS) {
     if (input.wasPressed(button.index)) press(button.name);
   }
+  // Lets the CPU idle between button checks.
+  delay(10);
 }
