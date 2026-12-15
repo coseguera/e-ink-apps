@@ -31,6 +31,27 @@ InputManager input;
 // RTC memory survives deep sleep, but not a power-off.
 RTC_DATA_ATTR uint32_t wakes = 0;
 
+// What is on screen, so it can be redrawn after a wake (RAM is lost in deep sleep).
+struct Screen {
+  char reason[32];
+  uint32_t wakes;
+  char refresh[16];
+  bool usb;
+};
+RTC_DATA_ATTR Screen shown = {};
+
+void render(const Screen& screen) {
+  display.clearScreen();
+  gfx.setCursor(150, 140);
+  gfx.printf("woke: %s", screen.reason);
+  gfx.setCursor(150, 215);
+  gfx.printf("wakes: %lu", (unsigned long)screen.wakes);
+  gfx.setCursor(150, 290);
+  gfx.printf("refresh: %s", screen.refresh);
+  gfx.setCursor(150, 365);
+  gfx.printf("USB: %s", screen.usb ? "yes, stay awake" : "no, sleep 60 s");
+}
+
 constexpr uint64_t LADDER_PINS = (1ULL << InputManager::BUTTON_ADC_PIN_1) | (1ULL << InputManager::BUTTON_ADC_PIN_2);
 
 // The board's USB-detect pin: sees 5 V from any USB cable, even a plain charger.
@@ -90,18 +111,31 @@ void setup() {
   }
   if (cause != ESP_SLEEP_WAKEUP_UNDEFINED) wakes++;
 
+  // Experiment: try a different refresh on each wake to see which looks right.
+  // "fast+old" first tells the screen what it is showing, since that is lost
+  // when the chip restarts, so the fast refresh knows which pixels to change.
+  const char* refreshNames[] = {"full", "fast", "fast+old", "half"};
+  const EInkDisplay::RefreshMode refreshModes[] = {EInkDisplay::FULL_REFRESH, EInkDisplay::FAST_REFRESH,
+                                                   EInkDisplay::FAST_REFRESH, EInkDisplay::HALF_REFRESH};
+  const uint8_t test = cause == ESP_SLEEP_WAKEUP_UNDEFINED ? 0 : wakes % 4;
+
   display.begin();
-  display.clearScreen();
   gfx.setFont(&FreeSansBold24pt7b);
   gfx.setTextColor(1);
-  gfx.setCursor(150, 170);
-  gfx.printf("woke: %s", reason);
-  gfx.setCursor(150, 255);
-  gfx.printf("wakes: %lu", (unsigned long)wakes);
-  gfx.setCursor(150, 340);
-  gfx.printf("USB: %s", usbPower() ? "yes, stay awake" : "no, sleep 60 s");
-  display.displayBuffer(EInkDisplay::FULL_REFRESH);
-  Serial.printf("woke: %s, wakes: %lu\n", reason, (unsigned long)wakes);
+  if (test == 2) {
+    render(shown);
+    display.cleanupGrayscaleBuffers(display.getFrameBuffer());
+  }
+
+  Screen next = {};
+  strcpy(next.reason, reason);
+  next.wakes = wakes;
+  strcpy(next.refresh, refreshNames[test]);
+  next.usb = usbPower();
+  render(next);
+  display.displayBuffer(refreshModes[test]);
+  shown = next;
+  Serial.printf("woke: %s, wakes: %lu, refresh: %s\n", reason, (unsigned long)wakes, refreshNames[test]);
 
   input.begin();
 }
