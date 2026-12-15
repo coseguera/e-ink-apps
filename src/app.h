@@ -13,9 +13,12 @@ enum class AppResult {
   Drawn,
   // The app called quit(), or it can't handle Back (error screen, no button()).
   Quit,
+  // The app called poweroff().
+  PowerOff,
 };
 
 // Starts the app from scratch on a blank screen. Script errors are drawn on the screen.
+// poweroff() in start() is ignored.
 AppResult appOpen(const String& name);
 void appClose();
 // Sends a button to the app's button(name).

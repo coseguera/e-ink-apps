@@ -36,15 +36,22 @@ void showApp(const String& name) {
   if (appOpen(name) == AppResult::Quit) showLauncher();
 }
 
-// After the app was called: refreshes the screen if it changed, or opens the launcher if the app quit.
+// After the app was called: refreshes the screen if it changed, opens the launcher if the app quit,
+// or powers off.
 void afterApp(AppResult result) {
   if (result == AppResult::Unchanged) return;
+  if (result == AppResult::PowerOff) {
+    powerOff();
+    return;
+  }
   if (result == AppResult::Quit) showLauncher();
   refresh();
 }
 
 // Sends a button to the launcher or the app, and refreshes the screen if it changed.
 void press(const char* name) {
+  // An earlier button in the same loop() may have powered off.
+  if (isPoweredOff()) return;
   if (!inLauncher) {
     afterApp(appButton(name));
     return;
@@ -128,7 +135,7 @@ void loop() {
     if (input.wasPressed(button.index)) press(button.name);
   }
   // Timer ticks aren't button presses, so they don't hold off auto-off.
-  if (!inLauncher) afterApp(appTimer());
+  if (!inLauncher && !isPoweredOff()) afterApp(appTimer());
   // Lets the CPU idle between button checks.
   delay(10);
 }

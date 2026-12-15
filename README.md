@@ -99,6 +99,7 @@ The script can call:
 - `rect(x, y, w, h)`: draws a filled black rectangle with its top-left corner at `x`, `y`.
 - `quit()`: leaves the app for the launcher, usually on Back.
 - `autooff(minutes)`: powers the device off after that many minutes without a button press. The default is 5; `0` means never. It goes back to 5 when another app opens.
+- `poweroff()`: turns the device off, as if Power was pressed, once `button()` or `timer()` returns. Whatever the app drew stays on screen, with the OFF marker.
 - `settimer(seconds)`: calls `timer()` every that many seconds, until `settimer(0)` or the app closes. Calling it again starts the count over. The device stays awake meanwhile, and timer calls don't count as button presses for auto-off.
 
 After `start()`, `button()` or `timer()`, the firmware refreshes the screen if the app drew something. Keep the top-right corner free: the firmware draws there.

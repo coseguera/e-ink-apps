@@ -22,6 +22,8 @@ lua_State* lua = nullptr;
 bool drawn = false;
 // Set by quit(); acted on once the app's function returns.
 bool quitRequested = false;
+// Set by poweroff(); acted on once the app's function returns.
+bool powerOffRequested = false;
 // The app's timer: timer() is called every timerPeriod ms (0 means off).
 // timerLast moves on by whole periods, so the ticks don't drift.
 unsigned long timerPeriod = 0;
@@ -62,6 +64,12 @@ int luaQuit(lua_State* L) {
   return 0;
 }
 
+// Lua: poweroff() turns the device off, as if Power was pressed.
+int luaPowerOff(lua_State* L) {
+  powerOffRequested = true;
+  return 0;
+}
+
 // Lua: autooff(minutes) powers off after that many minutes without a button press; 0 means never.
 int luaAutoOff(lua_State* L) {
   const lua_Integer minutes = luaL_checkinteger(L, 1);
@@ -98,6 +106,7 @@ bool hasFunction(const char* name) {
 AppResult call(const char* function, const char* arg = nullptr) {
   drawn = false;
   quitRequested = false;
+  powerOffRequested = false;
   if (hasFunction(function)) {
     gfx.setFont(&FreeSans18pt7b);
     lua_getglobal(lua, function);
@@ -108,6 +117,7 @@ AppResult call(const char* function, const char* arg = nullptr) {
     }
     if (lua_pcall(lua, args, 0, 0) != LUA_OK) scriptError();
   }
+  if (lua && powerOffRequested) return AppResult::PowerOff;
   if (lua && quitRequested) return AppResult::Quit;
   return drawn ? AppResult::Drawn : AppResult::Unchanged;
 }
@@ -133,6 +143,7 @@ AppResult appOpen(const String& name) {
   lua_register(lua, "text", luaText);
   lua_register(lua, "rect", luaRect);
   lua_register(lua, "quit", luaQuit);
+  lua_register(lua, "poweroff", luaPowerOff);
   lua_register(lua, "autooff", luaAutoOff);
   lua_register(lua, "settimer", luaSetTimer);
   if (luaL_loadbuffer(lua, source.c_str(), source.length(), "@main.lua") != LUA_OK ||
