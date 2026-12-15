@@ -74,7 +74,7 @@ Each folder in `/apps` on the SD card is an app, with its Lua script in `main.lu
 /apps/counter/main.lua
 ```
 
-To try the sample apps, copy the `sd-card/apps` folder to the root of the card. Adding an app means copying its folder; the firmware doesn't change.
+To try the sample apps, copy the `apps` folder to the root of the card. Adding an app means copying its folder; the firmware doesn't change.
 
 ### Launcher
 
