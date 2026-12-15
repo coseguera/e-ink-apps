@@ -220,6 +220,10 @@ void loop() {
       callScript("button", button.name);
       display.displayBuffer(EInkDisplay::FAST_REFRESH);
       logHeap("after button()");
+      const uint32_t gcStart = micros();
+      lua_gc(lua, LUA_GCCOLLECT);
+      Serial.printf("full GC took %lu us\n", (unsigned long)(micros() - gcStart));
+      logHeap("after full GC");
     }
   }
   if (!usbPower()) sleep();
