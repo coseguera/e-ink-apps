@@ -4,7 +4,10 @@
 #include <EInkDisplay.h>
 #include <Fonts/FreeSansBold24pt7b.h>
 #include <InputManager.h>
-#include <Preferences.h>
+#include <PowerManager.h>
+#include <esp_sleep.h>
+
+constexpr uint64_t SLEEP_SECONDS = 60;
 
 // Pin arguments are ignored; the SDK takes pins from the X4 board profile.
 EInkDisplay display(8, 10, 21, 4, 5, 6);
@@ -25,50 +28,87 @@ class Canvas : public Adafruit_GFX {
 Canvas gfx;
 InputManager input;
 
-void setup() {
-  BoardConfig::holdPowerRails();
-  Serial.begin(115200);
+// RTC memory survives deep sleep, but not a power-off.
+RTC_DATA_ATTR uint32_t wakes = 0;
 
-  // Count power-ons in flash so each boot shows a different number.
-  Preferences prefs;
-  prefs.begin("hello");
-  const uint32_t boots = prefs.getUInt("boots", 0) + 1;
-  prefs.putUInt("boots", boots);
-  prefs.end();
+constexpr uint64_t LADDER_PINS = (1ULL << InputManager::BUTTON_ADC_PIN_1) | (1ULL << InputManager::BUTTON_ADC_PIN_2);
 
-  display.begin();
-  display.clearScreen();
-  gfx.setFont(&FreeSansBold24pt7b);
-  gfx.setTextColor(1);
-  gfx.setCursor(300, 255);
-  gfx.printf("hello #%lu", (unsigned long)boots);
-  display.displayBuffer(EInkDisplay::FULL_REFRESH);
-  Serial.printf("hello #%lu drawn\n", (unsigned long)boots);
-
-  input.begin();
-}
-
-void showButton(uint8_t button) {
-  const char* name = InputManager::getButtonName(button);
-  display.clearScreen();
-  gfx.setCursor(300, 255);
-  gfx.print(name);
-  display.displayBuffer(EInkDisplay::FAST_REFRESH);
-  Serial.printf("button: %s\n", name);
+// The board's USB-detect pin: sees 5 V from any USB cable, even a plain charger.
+bool usbPower() {
+  const bool high = digitalRead(BoardConfig::ACTIVE.usbDetect) == HIGH;
+  return high == BoardConfig::ACTIVE.usbDetectActiveHigh;
 }
 
 void powerOff() {
-  // E-ink keeps the image without power, so the last name stays on screen.
+  // E-ink keeps the image without power, so the last screen stays visible.
   // Releasing the latch cuts battery power; on USB the chip stays powered.
   display.deepSleep();
   Serial.flush();
   digitalWrite(BoardConfig::ACTIVE.power.latch0, LOW);
 }
 
+void sleep() {
+  Serial.printf("sleeping %llu s\n", SLEEP_SECONDS);
+  Serial.flush();
+  display.deepSleep();
+  // Keep the battery switch on while asleep, or the X4 turns itself off.
+  gpio_hold_en(static_cast<gpio_num_t>(BoardConfig::ACTIVE.power.latch0));
+  esp_sleep_enable_timer_wakeup(SLEEP_SECONDS * 1000000);
+  freeink::PowerManager::waitForPowerButtonRelease();
+  freeink::PowerManager::armPowerButtonWakeup();
+  // The button reader leaves the ladder pins in analog mode, which disables
+  // their digital input: asleep they would read LOW and wake at once.
+  pinMode(InputManager::BUTTON_ADC_PIN_1, INPUT);
+  pinMode(InputManager::BUTTON_ADC_PIN_2, INPUT);
+  // A ladder pin only reads LOW for the button that pulls it close to 0 V.
+  freeink::PowerManager::armWakeOnPins(LADDER_PINS, /*wakeLow=*/true);
+  freeink::PowerManager::deepSleep();
+}
+
+void setup() {
+  BoardConfig::holdPowerRails();
+  Serial.begin(115200);
+  pinMode(BoardConfig::ACTIVE.usbDetect, INPUT);
+
+  const esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+  const uint64_t wakePins = cause == ESP_SLEEP_WAKEUP_GPIO ? esp_sleep_get_gpio_wakeup_status() : 0;
+
+  // Power pressed while asleep: switch off. The screen is already asleep and
+  // still shows the last image, so only the battery needs cutting.
+  if (wakePins & (1ULL << BoardConfig::ACTIVE.input.power)) {
+    digitalWrite(BoardConfig::ACTIVE.power.latch0, LOW);
+    while (true) delay(1000);
+  }
+
+  char reason[32] = "power-on";
+  if (cause == ESP_SLEEP_WAKEUP_TIMER) strcpy(reason, "timer");
+  if (cause == ESP_SLEEP_WAKEUP_GPIO) {
+    strcpy(reason, "GPIO");
+    for (int pin = 0; pin < 6; pin++) {
+      if (wakePins & (1ULL << pin)) snprintf(reason + strlen(reason), sizeof(reason) - strlen(reason), " %d", pin);
+    }
+  }
+  if (cause != ESP_SLEEP_WAKEUP_UNDEFINED) wakes++;
+
+  display.begin();
+  display.clearScreen();
+  gfx.setFont(&FreeSansBold24pt7b);
+  gfx.setTextColor(1);
+  gfx.setCursor(150, 170);
+  gfx.printf("woke: %s", reason);
+  gfx.setCursor(150, 255);
+  gfx.printf("wakes: %lu", (unsigned long)wakes);
+  gfx.setCursor(150, 340);
+  gfx.printf("USB: %s", usbPower() ? "yes, stay awake" : "no, sleep 60 s");
+  // The SDK turns the first refresh after a restart into HALF anyway (one blink).
+  display.displayBuffer(cause == ESP_SLEEP_WAKEUP_UNDEFINED ? EInkDisplay::FULL_REFRESH : EInkDisplay::HALF_REFRESH);
+  Serial.printf("woke: %s, wakes: %lu\n", reason, (unsigned long)wakes);
+
+  input.begin();
+}
+
 void loop() {
   input.update();
-  for (uint8_t button = 0; button <= InputManager::BTN_POWER; button++) {
-    if (input.wasPressed(button)) showButton(button);
-  }
   if (input.wasPressed(InputManager::BTN_POWER)) powerOff();
+  if (!usbPower()) sleep();
 }
