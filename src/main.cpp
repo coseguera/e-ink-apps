@@ -21,6 +21,7 @@ extern "C" {
 }
 
 constexpr const char* APPS_DIR = "/apps";
+constexpr const char* LAST_APP_PATH = "/last-app.txt";
 // Holding Back this long leaves any app.
 constexpr unsigned long LONG_PRESS_MS = 3000;
 // Rows that fit on the launcher screen. Scrolling is #23.
@@ -231,6 +232,7 @@ void launcherButton(const char* name) {
   } else if (strcmp(name, "down") == 0 && selected + 1 < rows) {
     selected++;
   } else if (strcmp(name, "confirm") == 0 && rows > 0) {
+    SdMan.writeFile(LAST_APP_PATH, apps[selected]);
     openApp(apps[selected]);
     refresh();
     return;
@@ -294,7 +296,14 @@ void setup() {
   gfx.setTextColor(1);
   gfx.setTextWrap(false);
   if (card) {
-    openLauncher();
+    String last = SdMan.readFile(LAST_APP_PATH);
+    // Allows a newline at the end, in case the file was edited by hand.
+    last.trim();
+    if (!last.isEmpty() && SdMan.exists(scriptPath(last).c_str())) {
+      openApp(last);
+    } else {
+      openLauncher();
+    }
   } else {
     drawError("No SD card", "Insert a card with apps in /apps");
   }
