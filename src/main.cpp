@@ -4,7 +4,7 @@
 #include <EInkDisplay.h>
 #include <Fonts/FreeSansBold24pt7b.h>
 #include <InputManager.h>
-#include <Preferences.h>
+#include <driver/usb_serial_jtag.h>
 
 // Pin arguments are ignored; the SDK takes pins from the X4 board profile.
 EInkDisplay display(8, 10, 21, 4, 5, 6);
@@ -25,40 +25,48 @@ class Canvas : public Adafruit_GFX {
 Canvas gfx;
 InputManager input;
 
+const char* lastButton = "-";
+bool shownUsbPower = false;
+bool shownUsbData = false;
+
+// The board's USB-detect pin: sees 5 V from any USB cable, even a plain charger.
+bool usbPower() {
+  const bool high = digitalRead(BoardConfig::ACTIVE.usbDetect) == HIGH;
+  return high == BoardConfig::ACTIVE.usbDetectActiveHigh;
+}
+
+// True only while a computer is actively talking to the chip over USB.
+bool usbData() { return usb_serial_jtag_is_connected(); }
+
+void draw(EInkDisplay::RefreshMode mode) {
+  shownUsbPower = usbPower();
+  shownUsbData = usbData();
+  display.clearScreen();
+  gfx.setCursor(150, 170);
+  gfx.printf("button: %s", lastButton);
+  gfx.setCursor(150, 255);
+  gfx.printf("USB power: %s", shownUsbPower ? "yes" : "no");
+  gfx.setCursor(150, 340);
+  gfx.printf("USB data: %s", shownUsbData ? "yes" : "no");
+  display.displayBuffer(mode);
+  Serial.printf("button: %s, USB power: %d, USB data: %d\n", lastButton, shownUsbPower, shownUsbData);
+}
+
 void setup() {
   BoardConfig::holdPowerRails();
   Serial.begin(115200);
-
-  // Count power-ons in flash so each boot shows a different number.
-  Preferences prefs;
-  prefs.begin("hello");
-  const uint32_t boots = prefs.getUInt("boots", 0) + 1;
-  prefs.putUInt("boots", boots);
-  prefs.end();
+  pinMode(BoardConfig::ACTIVE.usbDetect, INPUT);
 
   display.begin();
-  display.clearScreen();
   gfx.setFont(&FreeSansBold24pt7b);
   gfx.setTextColor(1);
-  gfx.setCursor(300, 255);
-  gfx.printf("hello #%lu", (unsigned long)boots);
-  display.displayBuffer(EInkDisplay::FULL_REFRESH);
-  Serial.printf("hello #%lu drawn\n", (unsigned long)boots);
+  draw(EInkDisplay::FULL_REFRESH);
 
   input.begin();
 }
 
-void showButton(uint8_t button) {
-  const char* name = InputManager::getButtonName(button);
-  display.clearScreen();
-  gfx.setCursor(300, 255);
-  gfx.print(name);
-  display.displayBuffer(EInkDisplay::FAST_REFRESH);
-  Serial.printf("button: %s\n", name);
-}
-
 void powerOff() {
-  // E-ink keeps the image without power, so the last name stays on screen.
+  // E-ink keeps the image without power, so the last screen stays visible.
   // Releasing the latch cuts battery power; on USB the chip stays powered.
   display.deepSleep();
   Serial.flush();
@@ -68,7 +76,12 @@ void powerOff() {
 void loop() {
   input.update();
   for (uint8_t button = 0; button <= InputManager::BTN_POWER; button++) {
-    if (input.wasPressed(button)) showButton(button);
+    if (input.wasPressed(button)) {
+      lastButton = InputManager::getButtonName(button);
+      draw(EInkDisplay::FAST_REFRESH);
+    }
   }
   if (input.wasPressed(InputManager::BTN_POWER)) powerOff();
+
+  if (usbPower() != shownUsbPower || usbData() != shownUsbData) draw(EInkDisplay::FAST_REFRESH);
 }
