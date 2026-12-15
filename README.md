@@ -72,6 +72,7 @@ Each folder in `/apps` on the SD card is an app, with its Lua script in `main.lu
 ```
 /apps/hello/main.lua
 /apps/counter/main.lua
+/apps/pomodoro/main.lua
 ```
 
 To try the sample apps, copy the `apps` folder to the root of the card. Adding an app means copying its folder; the firmware doesn't change.
