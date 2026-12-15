@@ -2,10 +2,14 @@
 #include <Arduino.h>
 #include <BoardConfig.h>
 #include <EInkDisplay.h>
+#include <Fonts/FreeSans18pt7b.h>
+#include <Fonts/FreeSansBold18pt7b.h>
 #include <Fonts/FreeSansBold24pt7b.h>
 #include <InputManager.h>
 #include <PowerManager.h>
 #include <esp_sleep.h>
+
+#include "configs.h"
 
 constexpr uint64_t SLEEP_SECONDS = 60;
 
@@ -65,6 +69,52 @@ void sleep() {
   freeink::PowerManager::deepSleep();
 }
 
+void drawProblem(LoadProblem problem) {
+  const char* title = "";
+  const char* hint = "";
+  switch (problem) {
+    case LoadProblem::NoCard:
+      title = "No SD card";
+      hint = "Insert a card with an /apps folder";
+      break;
+    case LoadProblem::NoAppsFolder:
+      title = "No /apps folder";
+      hint = "Create /apps on the SD card";
+      break;
+    case LoadProblem::NoJsonFiles:
+      title = "No apps found";
+      hint = "Add .json files to /apps";
+      break;
+    case LoadProblem::None:
+      break;
+  }
+  gfx.setFont(&FreeSansBold24pt7b);
+  gfx.setCursor(40, 200);
+  gfx.print(title);
+  gfx.setFont(&FreeSans18pt7b);
+  gfx.setCursor(40, 280);
+  gfx.print(hint);
+  Serial.printf("%s: %s\n", title, hint);
+}
+
+void drawList(const LoadResult& result) {
+  constexpr int16_t LINE_HEIGHT = 42;
+  int16_t y = 60;
+  // Lines past the bottom of the screen are only in the serial log.
+  auto line = [&y](const String& text) {
+    Serial.println(text);
+    if (y > 470) return;
+    gfx.setCursor(40, y);
+    gfx.print(text);
+    y += LINE_HEIGHT;
+  };
+  gfx.setFont(&FreeSansBold18pt7b);
+  line(String("Apps: ") + result.configs.size());
+  gfx.setFont(&FreeSans18pt7b);
+  for (const AppConfig& config : result.configs) line(config.name + " (" + config.kind + ")");
+  for (const SkippedFile& skipped : result.skipped) line("skipped: " + skipped.file + " (" + skipped.reason + ")");
+}
+
 void setup() {
   BoardConfig::holdPowerRails();
   Serial.begin(115200);
@@ -89,20 +139,22 @@ void setup() {
     }
   }
   if (cause != ESP_SLEEP_WAKEUP_UNDEFINED) wakes++;
+  Serial.printf("woke: %s, wakes: %lu\n", reason, (unsigned long)wakes);
+
+  // The SD card shares the display's SPI bus; the SDK expects it set up first.
+  const LoadResult result = loadConfigs();
 
   display.begin();
   display.clearScreen();
-  gfx.setFont(&FreeSansBold24pt7b);
   gfx.setTextColor(1);
-  gfx.setCursor(150, 170);
-  gfx.printf("woke: %s", reason);
-  gfx.setCursor(150, 255);
-  gfx.printf("wakes: %lu", (unsigned long)wakes);
-  gfx.setCursor(150, 340);
-  gfx.printf("USB: %s", usbPower() ? "yes, stay awake" : "no, sleep 60 s");
+  gfx.setTextWrap(false);
+  if (result.problem != LoadProblem::None) {
+    drawProblem(result.problem);
+  } else {
+    drawList(result);
+  }
   // The SDK turns the first refresh after a restart into HALF anyway (one blink).
   display.displayBuffer(cause == ESP_SLEEP_WAKEUP_UNDEFINED ? EInkDisplay::FULL_REFRESH : EInkDisplay::HALF_REFRESH);
-  Serial.printf("woke: %s, wakes: %lu\n", reason, (unsigned long)wakes);
 
   input.begin();
 }

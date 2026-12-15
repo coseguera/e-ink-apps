@@ -66,6 +66,23 @@ shasum -a 256 -c backup/x4-stock-16MB.bin.sha256
 esptool --port /dev/cu.usbmodemXXXX --baud 460800 write-flash 0 backup/x4-stock-16MB.bin
 ```
 
+## SD card
+
+Each app instance is one JSON file in the `/apps` folder of the SD card. To try it, copy the `sd-card/apps` folder to the root of the card.
+
+```json
+{
+  "kind": "rotating-text",
+  "name": "Greeting"
+}
+```
+
+- `kind` (required): which app shows this instance.
+- `name` (optional): defaults to the file name without `.json`.
+- Any other fields belong to that kind.
+
+On every start and wake, the screen lists the apps it loaded. Files with invalid JSON or no `kind` are listed as skipped. If there's no card, no `/apps` folder, or no `.json` files, the screen says so instead.
+
 ## Buttons
 
 Physical button → FreeInk SDK event (`InputManager::BTN_*`):
