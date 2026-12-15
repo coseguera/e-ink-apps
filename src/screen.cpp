@@ -56,11 +56,12 @@ void drawError(const char* title, const char* message) {
 }
 
 void drawOffMarker() {
-  gfx.fillRect(gfx.width() - 44, 0, 44, 24, 1);
+  // The top rows of the panel are under the bezel in portrait, so the text starts lower.
+  gfx.fillRect(gfx.width() - 44, 0, 44, 32, 1);
   gfx.setFont(nullptr);
   gfx.setTextSize(2);
   gfx.setTextColor(0);
-  gfx.setCursor(gfx.width() - 40, 4);
+  gfx.setCursor(gfx.width() - 40, 12);
   gfx.print("OFF");
   gfx.setTextSize(1);
   gfx.setTextColor(1);
