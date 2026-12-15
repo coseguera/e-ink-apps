@@ -29,7 +29,7 @@ pio run
 
 ## Flash
 
-1. Connect the X4 over USB-C and make sure it's **awake**. The device only shows up over USB while it's awake: in deep sleep the port disappears, so press Power first.
+1. Connect the X4 over USB-C and make sure it's **awake**. The device only shows up over USB while it's awake: in deep sleep the port disappears. Once plugged in, it stays awake. If it was asleep, press Down to wake it, or wait up to a minute (see [docs/sleep.md](docs/sleep.md)).
 2. Find the port. On macOS it's named `/dev/cu.usbmodem…`:
    ```sh
    ls /dev/cu.usbmodem*
