@@ -11,6 +11,15 @@
 
 #include "configs.h"
 
+// Without this, luaconf.h misses LLONG_MAX in C++ and stops the build.
+#include <climits>
+
+extern "C" {
+#include <lauxlib.h>
+#include <lua.h>
+#include <lualib.h>
+}
+
 constexpr uint64_t SLEEP_SECONDS = 60;
 
 // Pin arguments are ignored; the SDK takes pins from the X4 board profile.
@@ -142,6 +151,13 @@ void setup() {
   Serial.printf("woke: %s, wakes: %lu\n", reason, (unsigned long)wakes);
   Serial.printf("heap at boot: free %lu, min free %lu\n", (unsigned long)ESP.getFreeHeap(),
                 (unsigned long)ESP.getMinFreeHeap());
+  lua_State* lua = luaL_newstate();
+  Serial.printf("heap after luaL_newstate: free %lu\n", (unsigned long)ESP.getFreeHeap());
+  luaL_openlibs(lua);
+  Serial.printf("heap after luaL_openlibs: free %lu, lua uses %d KB\n", (unsigned long)ESP.getFreeHeap(),
+                lua_gc(lua, LUA_GCCOUNT, 0));
+  lua_close(lua);
+  Serial.printf("heap after lua_close: free %lu\n", (unsigned long)ESP.getFreeHeap());
 
   // The SD card shares the display's SPI bus; the SDK expects it set up first.
   const LoadResult result = loadConfigs();
