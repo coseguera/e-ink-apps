@@ -46,12 +46,29 @@ class Canvas : public Adafruit_GFX {
 Canvas gfx;
 InputManager input;
 
+// Set when Power couldn't cut the power because USB keeps the chip running.
+bool poweredOff = false;
+
+// Draws a small "OFF" in the top-right corner, which is kept for the runtime.
+void drawOffMarker() {
+  gfx.fillRect(800 - 44, 0, 44, 24, 1);
+  gfx.setFont(nullptr);
+  gfx.setTextSize(2);
+  gfx.setTextColor(0);
+  gfx.setCursor(800 - 40, 4);
+  gfx.print("OFF");
+}
+
 void powerOff() {
   // E-ink keeps the image without power, so the last screen stays visible.
-  // Releasing the latch cuts battery power; on USB the chip stays powered.
+  drawOffMarker();
+  display.displayBuffer(EInkDisplay::FAST_REFRESH);
   display.deepSleep();
   Serial.flush();
+  // Releasing the latch cuts battery power. On USB the chip keeps running.
   digitalWrite(BoardConfig::ACTIVE.power.latch0, LOW);
+  delay(100);
+  poweredOff = true;
 }
 
 lua_State* lua = nullptr;
@@ -328,7 +345,15 @@ bool backHeld = false;
 
 void loop() {
   input.update();
-  if (input.wasPressed(InputManager::BTN_POWER)) powerOff();
+  if (poweredOff) {
+    // Still on USB: only Power does anything, and it starts the device again.
+    if (input.wasPressed(InputManager::BTN_POWER)) ESP.restart();
+    return;
+  }
+  if (input.wasPressed(InputManager::BTN_POWER)) {
+    powerOff();
+    return;
+  }
   // A short Back is sent when it's released, so it can be told apart from a long one.
   if (input.isPressed(InputManager::BTN_BACK) && !backHeld && input.getHeldTime() >= LONG_PRESS_MS) {
     backHeld = true;
