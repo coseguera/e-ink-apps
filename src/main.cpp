@@ -8,6 +8,7 @@
 #include <esp_sleep.h>
 
 constexpr uint64_t SLEEP_SECONDS = 60;
+constexpr uint64_t NAP_MS = 50;
 
 // Pin arguments are ignored; the SDK takes pins from the X4 board profile.
 EInkDisplay display(8, 10, 21, 4, 5, 6);
@@ -65,6 +66,31 @@ void sleep() {
   freeink::PowerManager::deepSleep();
 }
 
+unsigned long lastDraw = 0;
+
+void draw(const char* reason, EInkDisplay::RefreshMode mode) {
+  display.clearScreen();
+  gfx.setCursor(150, 170);
+  gfx.printf("woke: %s", reason);
+  gfx.setCursor(150, 255);
+  gfx.printf("wakes: %lu", (unsigned long)wakes);
+  gfx.setCursor(150, 340);
+  gfx.printf("USB: %s", usbPower() ? "yes, stay awake" : "no, light sleep");
+  display.displayBuffer(mode);
+  Serial.printf("woke: %s, wakes: %lu\n", reason, (unsigned long)wakes);
+  lastDraw = millis();
+}
+
+// Experiment: nap in light sleep instead of deep sleep. RAM and the button
+// reader keep running between naps, so every button works, including Up.
+void nap() {
+  // Light sleep switches pins to a low-power setting, which would drop the
+  // battery switch and turn the X4 off. Keep that pin as it is.
+  gpio_sleep_sel_dis(static_cast<gpio_num_t>(BoardConfig::ACTIVE.power.latch0));
+  esp_sleep_enable_timer_wakeup(NAP_MS * 1000);
+  esp_light_sleep_start();
+}
+
 void setup() {
   BoardConfig::holdPowerRails();
   Serial.begin(115200);
@@ -91,23 +117,25 @@ void setup() {
   if (cause != ESP_SLEEP_WAKEUP_UNDEFINED) wakes++;
 
   display.begin();
-  display.clearScreen();
   gfx.setFont(&FreeSansBold24pt7b);
   gfx.setTextColor(1);
-  gfx.setCursor(150, 170);
-  gfx.printf("woke: %s", reason);
-  gfx.setCursor(150, 255);
-  gfx.printf("wakes: %lu", (unsigned long)wakes);
-  gfx.setCursor(150, 340);
-  gfx.printf("USB: %s", usbPower() ? "yes, stay awake" : "no, sleep 60 s");
-  display.displayBuffer(EInkDisplay::FULL_REFRESH);
-  Serial.printf("woke: %s, wakes: %lu\n", reason, (unsigned long)wakes);
+  draw(reason, EInkDisplay::FULL_REFRESH);
 
   input.begin();
 }
 
 void loop() {
   input.update();
+  for (uint8_t button = 0; button < InputManager::BTN_POWER; button++) {
+    if (input.wasPressed(button)) {
+      wakes++;
+      draw(InputManager::getButtonName(button), EInkDisplay::FAST_REFRESH);
+    }
+  }
   if (input.wasPressed(InputManager::BTN_POWER)) powerOff();
-  if (!usbPower()) sleep();
+  if (millis() - lastDraw >= SLEEP_SECONDS * 1000) {
+    wakes++;
+    draw("timer", EInkDisplay::FAST_REFRESH);
+  }
+  if (!usbPower()) nap();
 }
