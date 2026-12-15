@@ -88,7 +88,7 @@ At power on the device opens the last app opened from the launcher. Its name is 
 The script can define two functions, which the firmware calls:
 
 - `start()`: when the app opens. The screen is blank.
-- `button(name)`: when a button other than Power is pressed. `name` is `"back"`, `"confirm"`, `"left"`, `"right"`, `"up"` or `"down"`. `"back"` comes when the button is released.
+- `button(name)`: when a button is pressed. `name` is `"back"`, `"confirm"`, `"left"`, `"right"`, `"up"`, `"down"` or `"power"`. `"back"` and `"power"` come when the button is released. On `"power"`, apps usually call `poweroff()`.
 - `timer()`: every time the timer set with `settimer()` goes off.
 
 Opening an app always starts it from scratch, also when coming back to it from the launcher.
@@ -100,16 +100,16 @@ The script can call:
 - `rect(x, y, w, h)`: draws a filled black rectangle with its top-left corner at `x`, `y`.
 - `quit()`: leaves the app for the launcher, usually on Back.
 - `autooff(minutes)`: powers the device off after that many minutes without a button press. The default is 5; `0` means never. It goes back to 5 when another app opens.
-- `poweroff()`: turns the device off, as if Power was pressed, once `button()` or `timer()` returns. Whatever the app drew stays on screen, with the OFF marker.
+- `poweroff()`: turns the device off once `button()` or `timer()` returns. Whatever the app drew stays on screen, with the OFF marker.
 - `settimer(seconds)`: calls `timer()` every that many seconds, until `settimer(0)` or the app closes. Calling it again starts the count over. The device stays awake meanwhile, and timer calls don't count as button presses for auto-off.
 
 After `start()`, `button()` or `timer()`, the firmware refreshes the screen if the app drew something. Keep the top-right corner free: the firmware draws there.
 
-Holding Back for 3 seconds leaves any app. If the script has an error, the screen shows it and Back opens the launcher. See [docs/scripting.md](docs/scripting.md) for what Lua costs in memory and flash.
+Holding Back for 3 seconds leaves any app, and holding Power for 3 seconds turns the device off from any app. If the script has an error, the screen shows it, Back opens the launcher and Power turns the device off. See [docs/scripting.md](docs/scripting.md) for what Lua costs in memory and flash.
 
 ### Power
 
-Power draws a small OFF in the top-right corner and turns the device off. The screen keeps the image. On USB the device can't turn off: it keeps showing OFF and waits for Power.
+A short Power press goes to the app, which decides what to do (usually turn off). In the launcher, it turns the device off. Holding Power for 3 seconds always turns the device off. Turning off draws a small OFF in the top-right corner. The screen keeps the image. On USB the device can't turn off: it keeps showing OFF and waits for Power.
 
 ## Buttons
 
@@ -127,5 +127,5 @@ Physical button → FreeInk SDK event (`InputManager::BTN_*`):
 
 - **Next:** `BTN_DOWN`
 - **Previous:** `BTN_UP`
-- **Power** turns the device off.
+- **Power** goes to the app; held for 3 seconds, it turns the device off.
 - **Back**, held for 3 seconds, opens the launcher.

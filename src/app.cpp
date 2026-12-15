@@ -165,9 +165,11 @@ void appClose() {
 }
 
 AppResult appButton(const char* name) {
-  // An app on its error screen, or without button(), can't leave by itself.
+  // An app on its error screen, or without button(), can't leave or power off by itself.
   if (!lua || !hasFunction("button")) {
-    return strcmp(name, "back") == 0 ? AppResult::Quit : AppResult::Unchanged;
+    if (strcmp(name, "back") == 0) return AppResult::Quit;
+    if (strcmp(name, "power") == 0) return AppResult::PowerOff;
+    return AppResult::Unchanged;
   }
   const AppResult result = call("button", name);
   logHeap("after button()");

@@ -9,7 +9,7 @@
 #include "screen.h"
 
 constexpr const char* LAST_APP_PATH = "/last-app.txt";
-// Holding Back this long leaves any app.
+// Holding Back this long leaves any app, and holding Power this long powers off.
 constexpr unsigned long LONG_PRESS_MS = 3000;
 
 InputManager input;
@@ -19,6 +19,8 @@ String currentApp;
 bool inLauncher = false;
 // Back was held long enough to open the launcher, so its release isn't a press.
 bool backHeld = false;
+// The same for Power. Also set at boot if Power is still held from switching the device on.
+bool powerHeld = false;
 
 // The caller refreshes the screen after these two.
 
@@ -52,6 +54,10 @@ void afterApp(AppResult result) {
 void press(const char* name) {
   // An earlier button in the same loop() may have powered off.
   if (isPoweredOff()) return;
+  if (inLauncher && strcmp(name, "power") == 0) {
+    powerOff();
+    return;
+  }
   if (!inLauncher) {
     afterApp(appButton(name));
     return;
@@ -82,6 +88,19 @@ void handleBack() {
   }
 }
 
+// Power works the same way: a short one goes to the app, and a long one powers off from any app.
+void handlePower() {
+  if (input.isPressed(InputManager::BTN_POWER) && !powerHeld && input.getPowerButtonHeldTime() >= LONG_PRESS_MS) {
+    powerHeld = true;
+    powerOff();
+    return;
+  }
+  if (input.wasReleased(InputManager::BTN_POWER)) {
+    if (!powerHeld) press("power");
+    powerHeld = false;
+  }
+}
+
 void setup() {
   BoardConfig::holdPowerRails();
   Serial.begin(115200);
@@ -105,10 +124,11 @@ void setup() {
   refresh(EInkDisplay::FULL_REFRESH);
 
   input.begin();
+  powerHeld = input.isPowerButtonPhysicallyPressed();
   notePress();
 }
 
-// Power stays with the runtime, and Back is handled in handleBack().
+// Back and Power are handled in handleBack() and handlePower().
 struct Button {
   uint8_t index;
   const char* name;
@@ -125,11 +145,13 @@ void loop() {
     if (input.wasPressed(InputManager::BTN_POWER)) ESP.restart();
     return;
   }
-  if (input.wasPressed(InputManager::BTN_POWER) || autoOffDue()) {
+  if (autoOffDue()) {
     powerOff();
     return;
   }
   if (input.wasAnyPressed()) notePress();
+  handlePower();
+  if (isPoweredOff()) return;
   handleBack();
   for (const Button& button : BUTTONS) {
     if (input.wasPressed(button.index)) press(button.name);

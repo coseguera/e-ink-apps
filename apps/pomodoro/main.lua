@@ -31,7 +31,7 @@ end
 local function drawAsking()
   clear()
   text(40, 200, "Cancel the timer?")
-  text(40, 280, "Confirm: yes, Back: no")
+  text(40, 280, "Confirm: yes, Back or Power: no")
 end
 
 local function drawDone()
@@ -51,6 +51,9 @@ end
 local function setupButton(name)
   if name == "back" then
     quit()
+    return
+  elseif name == "power" then
+    poweroff()
     return
   elseif name == "confirm" then
     state = "running"
@@ -80,20 +83,22 @@ function button(name)
   if state == "setup" then
     setupButton(name)
   elseif state == "running" then
-    if name == "back" or name == "confirm" then
+    if name == "back" or name == "confirm" or name == "power" then
       state = "asking"
       drawAsking()
     end
   elseif state == "asking" then
     if name == "confirm" then
       toSetup()
-    elseif name == "back" then
+    elseif name == "back" or name == "power" then
       state = "running"
       drawRunning()
     end
   elseif state == "done" then
     if name == "back" or name == "confirm" then
       toSetup()
+    elseif name == "power" then
+      poweroff()
     end
   end
 end

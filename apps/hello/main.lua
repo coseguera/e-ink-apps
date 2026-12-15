@@ -9,6 +9,9 @@ function button(name)
   if name == "back" then
     quit()
     return
+  elseif name == "power" then
+    poweroff()
+    return
   end
   presses = presses + 1
   clear()
