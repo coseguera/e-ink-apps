@@ -24,6 +24,8 @@ constexpr const char* APPS_DIR = "/apps";
 constexpr const char* LAST_APP_PATH = "/last-app.txt";
 // Holding Back this long leaves any app.
 constexpr unsigned long LONG_PRESS_MS = 3000;
+// Minutes without a button press before powering off. Apps can change it with autooff().
+constexpr int64_t DEFAULT_AUTOOFF_MINUTES = 5;
 // Rows that fit on the launcher screen. Scrolling is #23.
 constexpr int LAUNCHER_ROWS = 9;
 
@@ -99,6 +101,8 @@ String currentApp;
 bool inLauncher = false;
 // Set by quit(); the runtime opens the launcher once the app's callback returns.
 bool quitRequested = false;
+int64_t autoOffMinutes = DEFAULT_AUTOOFF_MINUTES;
+unsigned long lastPress = 0;
 // Set by the draw functions, so the runtime only refreshes when the screen changed.
 bool drawn = false;
 
@@ -123,6 +127,14 @@ int luaText(lua_State* L) {
 // Lua: quit() leaves the app for the launcher.
 int luaQuit(lua_State* L) {
   quitRequested = true;
+  return 0;
+}
+
+// Lua: autooff(minutes) powers off after that many minutes without a button press; 0 means never.
+int luaAutoOff(lua_State* L) {
+  const lua_Integer minutes = luaL_checkinteger(L, 1);
+  luaL_argcheck(L, minutes >= 0, 1, "must be 0 or more");
+  autoOffMinutes = minutes;
   return 0;
 }
 
@@ -206,6 +218,7 @@ void drawLauncher() {
 void openLauncher() {
   closeApp();
   inLauncher = true;
+  autoOffMinutes = DEFAULT_AUTOOFF_MINUTES;
   apps = listApps();
   selected = 0;
   for (int i = 0; i < (int)apps.size() && i < LAUNCHER_ROWS; i++) {
@@ -219,6 +232,7 @@ void openApp(const String& app) {
   closeApp();
   inLauncher = false;
   quitRequested = false;
+  autoOffMinutes = DEFAULT_AUTOOFF_MINUTES;
   currentApp = app;
   display.clearScreen();
   const String path = scriptPath(app);
@@ -232,6 +246,7 @@ void openApp(const String& app) {
   lua_register(lua, "clear", luaClear);
   lua_register(lua, "text", luaText);
   lua_register(lua, "quit", luaQuit);
+  lua_register(lua, "autooff", luaAutoOff);
   if (luaL_loadbuffer(lua, source.c_str(), source.length(), "@main.lua") != LUA_OK ||
       lua_pcall(lua, 0, 0, 0) != LUA_OK) {
     scriptError();
@@ -327,6 +342,7 @@ void setup() {
   display.displayBuffer(EInkDisplay::FULL_REFRESH);
 
   input.begin();
+  lastPress = millis();
 }
 
 // Power stays with the runtime; the other buttons go to the script's button(name).
@@ -350,10 +366,12 @@ void loop() {
     if (input.wasPressed(InputManager::BTN_POWER)) ESP.restart();
     return;
   }
-  if (input.wasPressed(InputManager::BTN_POWER)) {
+  if (input.wasPressed(InputManager::BTN_POWER) ||
+      (autoOffMinutes > 0 && millis() - lastPress >= (uint64_t)autoOffMinutes * 60000)) {
     powerOff();
     return;
   }
+  if (input.wasAnyPressed()) lastPress = millis();
   // A short Back is sent when it's released, so it can be told apart from a long one.
   if (input.isPressed(InputManager::BTN_BACK) && !backHeld && input.getHeldTime() >= LONG_PRESS_MS) {
     backHeld = true;
