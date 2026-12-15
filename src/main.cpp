@@ -7,9 +7,8 @@
 #include <Fonts/FreeSansBold24pt7b.h>
 #include <InputManager.h>
 #include <PowerManager.h>
+#include <SDCardManager.h>
 #include <esp_sleep.h>
-
-#include "configs.h"
 
 // Without this, luaconf.h misses LLONG_MAX in C++ and stops the build.
 #include <climits>
@@ -21,6 +20,7 @@ extern "C" {
 }
 
 constexpr uint64_t SLEEP_SECONDS = 60;
+constexpr const char* SCRIPT_PATH = "/apps/hello/main.lua";
 
 // Pin arguments are ignored; the SDK takes pins from the X4 board profile.
 EInkDisplay display(8, 10, 21, 4, 5, 6);
@@ -78,50 +78,74 @@ void sleep() {
   freeink::PowerManager::deepSleep();
 }
 
-void drawProblem(LoadProblem problem) {
-  const char* title = "";
-  const char* hint = "";
-  switch (problem) {
-    case LoadProblem::NoCard:
-      title = "No SD card";
-      hint = "Insert a card with an /apps folder";
-      break;
-    case LoadProblem::NoAppsFolder:
-      title = "No /apps folder";
-      hint = "Create /apps on the SD card";
-      break;
-    case LoadProblem::NoJsonFiles:
-      title = "No apps found";
-      hint = "Add .json files to /apps";
-      break;
-    case LoadProblem::None:
-      break;
-  }
+lua_State* lua = nullptr;
+
+void logHeap(const char* stage) {
+  Serial.printf("heap %s: free %lu, min free %lu", stage, (unsigned long)ESP.getFreeHeap(),
+                (unsigned long)ESP.getMinFreeHeap());
+  if (lua) Serial.printf(", lua %d bytes", lua_gc(lua, LUA_GCCOUNT, 0) * 1024 + lua_gc(lua, LUA_GCCOUNTB, 0));
+  Serial.println();
+}
+
+void drawError(const char* title, const char* message) {
+  Serial.printf("%s: %s\n", title, message);
+  display.clearScreen();
   gfx.setFont(&FreeSansBold24pt7b);
   gfx.setCursor(40, 200);
   gfx.print(title);
   gfx.setFont(&FreeSans18pt7b);
   gfx.setCursor(40, 280);
-  gfx.print(hint);
-  Serial.printf("%s: %s\n", title, hint);
+  // Lua error messages can be longer than one line.
+  gfx.setTextWrap(true);
+  gfx.print(message);
+  gfx.setTextWrap(false);
 }
 
-void drawList(const LoadResult& result) {
-  constexpr int16_t LINE_HEIGHT = 42;
-  int16_t y = 60;
-  // Lines past the bottom of the screen are only in the serial log.
-  auto line = [&y](const String& text) {
-    Serial.println(text);
-    if (y > 470) return;
-    gfx.setCursor(40, y);
-    gfx.print(text);
-    y += LINE_HEIGHT;
-  };
-  gfx.setFont(&FreeSansBold18pt7b);
-  line(String("Apps: ") + result.configs.size());
+// Lua: text(x, y, s) draws s with its baseline at y.
+int luaText(lua_State* L) {
+  const int x = luaL_checkinteger(L, 1);
+  const int y = luaL_checkinteger(L, 2);
+  const char* text = luaL_checkstring(L, 3);
+  gfx.setCursor(x, y);
+  gfx.print(text);
+  return 0;
+}
+
+// Starts Lua and runs the script's top level. On failure, draws the error and leaves lua null.
+void startLua(const String& source) {
+  logHeap("before Lua");
+  lua = luaL_newstate();
+  logHeap("after luaL_newstate");
+  luaL_openlibs(lua);
+  logHeap("after luaL_openlibs");
+  lua_register(lua, "text", luaText);
+  if (luaL_loadbuffer(lua, source.c_str(), source.length(), "@main.lua") != LUA_OK ||
+      lua_pcall(lua, 0, 0, 0) != LUA_OK) {
+    drawError("Script error", lua_tostring(lua, -1));
+    lua_close(lua);
+    lua = nullptr;
+  }
+}
+
+// Clears the screen and calls the script's global function, if it defines one.
+// The caller refreshes the screen afterwards.
+void callScript(const char* function, const char* arg = nullptr) {
+  display.clearScreen();
   gfx.setFont(&FreeSans18pt7b);
-  for (const AppConfig& config : result.configs) line(config.name + " (" + config.kind + ")");
-  for (const SkippedFile& skipped : result.skipped) line("skipped: " + skipped.file + " (" + skipped.reason + ")");
+  lua_getglobal(lua, function);
+  if (!lua_isfunction(lua, -1)) {
+    lua_pop(lua, 1);
+    return;
+  }
+  int args = 0;
+  if (arg) {
+    lua_pushstring(lua, arg);
+    args = 1;
+  }
+  if (lua_pcall(lua, args, 0, 0) != LUA_OK) {
+    drawError("Script error", lua_tostring(lua, -1));
+    lua_pop(lua, 1);
+  }
 }
 
 void setup() {
@@ -149,27 +173,26 @@ void setup() {
   }
   if (cause != ESP_SLEEP_WAKEUP_UNDEFINED) wakes++;
   Serial.printf("woke: %s, wakes: %lu\n", reason, (unsigned long)wakes);
-  Serial.printf("heap at boot: free %lu, min free %lu\n", (unsigned long)ESP.getFreeHeap(),
-                (unsigned long)ESP.getMinFreeHeap());
-  lua_State* lua = luaL_newstate();
-  Serial.printf("heap after luaL_newstate: free %lu\n", (unsigned long)ESP.getFreeHeap());
-  luaL_openlibs(lua);
-  Serial.printf("heap after luaL_openlibs: free %lu, lua uses %d KB\n", (unsigned long)ESP.getFreeHeap(),
-                lua_gc(lua, LUA_GCCOUNT, 0));
-  lua_close(lua);
-  Serial.printf("heap after lua_close: free %lu\n", (unsigned long)ESP.getFreeHeap());
+  logHeap("at boot");
 
   // The SD card shares the display's SPI bus; the SDK expects it set up first.
-  const LoadResult result = loadConfigs();
+  const bool card = SdMan.begin();
+  const String source = card ? SdMan.readFile(SCRIPT_PATH) : String();
 
   display.begin();
-  display.clearScreen();
   gfx.setTextColor(1);
   gfx.setTextWrap(false);
-  if (result.problem != LoadProblem::None) {
-    drawProblem(result.problem);
+  if (!card) {
+    drawError("No SD card", "Insert a card with /apps/hello/main.lua");
+  } else if (source.isEmpty()) {
+    drawError("No script", "Add /apps/hello/main.lua to the SD card");
   } else {
-    drawList(result);
+    startLua(source);
+    logHeap("after running main.lua");
+  }
+  if (lua) {
+    callScript("start");
+    logHeap("after start()");
   }
   // The SDK turns the first refresh after a restart into HALF anyway (one blink).
   display.displayBuffer(cause == ESP_SLEEP_WAKEUP_UNDEFINED ? EInkDisplay::FULL_REFRESH : EInkDisplay::HALF_REFRESH);
@@ -177,8 +200,26 @@ void setup() {
   input.begin();
 }
 
+// Power stays with the runtime; the other buttons go to the script's button(name).
+struct AppButton {
+  uint8_t index;
+  const char* name;
+};
+constexpr AppButton APP_BUTTONS[] = {
+    {InputManager::BTN_BACK, "back"}, {InputManager::BTN_CONFIRM, "confirm"}, {InputManager::BTN_LEFT, "left"},
+    {InputManager::BTN_RIGHT, "right"}, {InputManager::BTN_UP, "up"},       {InputManager::BTN_DOWN, "down"},
+};
+
 void loop() {
   input.update();
   if (input.wasPressed(InputManager::BTN_POWER)) powerOff();
+  if (lua) {
+    for (const AppButton& button : APP_BUTTONS) {
+      if (!input.wasPressed(button.index)) continue;
+      callScript("button", button.name);
+      display.displayBuffer(EInkDisplay::FAST_REFRESH);
+      logHeap("after button()");
+    }
+  }
   if (!usbPower()) sleep();
 }
