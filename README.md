@@ -73,6 +73,8 @@ Each folder in `/apps` on the SD card is an app, with its Lua script in `main.lu
 /apps/hello/main.lua
 /apps/counter/main.lua
 /apps/pomodoro/main.lua
+/apps/todo/main.lua
+/apps/todo/todo.md
 ```
 
 To try the sample apps, copy the `apps` folder to the root of the card. Adding an app means copying its folder; the firmware doesn't change.
@@ -103,10 +105,28 @@ The script can call:
 - `autooff(minutes)`: powers the device off after that many minutes without a button press. The default is 5; `0` means never. It goes back to 5 when another app opens.
 - `poweroff()`: turns the device off once `button()` or `timer()` returns. Whatever the app drew stays on screen, with the OFF marker.
 - `settimer(seconds)`: calls `timer()` every that many seconds, until `settimer(0)` or the app closes. Calling it again starts the count over. The device stays awake meanwhile, and timer calls don't count as button presses for auto-off.
+- `readfile(name)`: the text of the file `name` in the app's own folder, or `nil` if there's no such file. Files up to 50,000 bytes.
+- `writefile(name, text)`: replaces the file `name` in the app's own folder with `text`. If the power goes mid-write, the file keeps its old or its new text, never a mix. `name` can't contain `/` or `..`, and the names ending in `.tmp` and `.bak` are used by the write.
 
 After `start()`, `button()` or `timer()`, the firmware refreshes the screen if the app drew something. Keep the top-right corner free, in either orientation: the firmware draws there.
 
 Holding Back for 3 seconds leaves any app, and holding Power for 3 seconds turns the device off from any app. If the script has an error, the screen shows it, Back opens the launcher and Power turns the device off. See [docs/scripting.md](docs/scripting.md) for what Lua costs in memory and flash.
+
+### Todo app
+
+The `todo` app shows `todo.md` from its folder. Write the list on a computer, as Markdown task-list lines:
+
+```
+# Groceries
+- [ ] Buy milk
+- [x] Call the plumber
+```
+
+- `- [ ] text` is a task to do, and `- [x] text` (or `[X]`) is a done one. `*` or `+` work in place of `-`.
+- On screen, tasks show as `[ ] text` and `[x] text`. Other lines, like headings and notes, show as they are written.
+- Up/Down move the pointer between tasks, skipping the other lines. Confirm ticks or unticks the task and saves the file right away. Back quits, Power turns the device off.
+- A tick changes only the character between the brackets; the rest of the file is saved as it was.
+- Only the first 18 lines show, and long lines are cut off at the right edge ([#24](../../issues/24)). The font has plain ASCII characters only, so accents and emoji don't show.
 
 ### Power
 

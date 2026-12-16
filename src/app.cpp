@@ -18,6 +18,8 @@ extern "C" {
 namespace {
 
 lua_State* lua = nullptr;
+// The open app's folder name, for readfile() and writefile().
+String appName;
 // Set by the draw functions, so the screen is only refreshed when it changed.
 bool drawn = false;
 // Set by quit(); acted on once the app's function returns.
@@ -95,6 +97,45 @@ int luaSetTimer(lua_State* L) {
   return 0;
 }
 
+// The path of a file in the app's own folder. Names with '/' or ".." are refused,
+// so an app can't reach other apps' files.
+String appFilePath(lua_State* L, int arg) {
+  const char* name = luaL_checkstring(L, arg);
+  luaL_argcheck(L, *name && !strchr(name, '/') && !strstr(name, ".."), arg, "must be a file name in the app's folder");
+  return "/apps/" + appName + "/" + name;
+}
+
+// Lua: readfile(name) returns the text of the file in the app's folder, or nil if there's no such file.
+int luaReadFile(lua_State* L) {
+  const String path = appFilePath(L, 1);
+  // writeFile() keeps the old file as .bak while it swaps in the new one, and readFile() falls back to it.
+  if (!SdMan.exists(path.c_str()) && !SdMan.exists((path + ".bak").c_str())) {
+    lua_pushnil(L);
+    return 1;
+  }
+  const String text = SdMan.readFile(path.c_str());
+  if (text.isEmpty()) {
+    // readFile() also gives "" when it fails, e.g. for files over 50,000 bytes.
+    FsFile file = SdMan.open(path.c_str());
+    const bool empty = !file || file.size() == 0;
+    file.close();
+    if (!empty) return luaL_error(L, "can't read %s", path.c_str());
+  }
+  lua_pushlstring(L, text.c_str(), text.length());
+  return 1;
+}
+
+// Lua: writefile(name, text) replaces the file in the app's folder with text.
+int luaWriteFile(lua_State* L) {
+  const String path = appFilePath(L, 1);
+  size_t length;
+  const char* text = luaL_checklstring(L, 2, &length);
+  String content;
+  content.concat(text, length);
+  if (!SdMan.writeFile(path.c_str(), content)) return luaL_error(L, "can't write %s", path.c_str());
+  return 0;
+}
+
 // Shows the Lua error on the stack and stops the app. It stays on the error screen.
 void scriptError() {
   drawError("Script error", lua_tostring(lua, -1));
@@ -145,6 +186,7 @@ AppResult appOpen(const String& name) {
     drawError("No script", path.c_str());
     return AppResult::Drawn;
   }
+  appName = name;
   lua = luaL_newstate();
   luaL_openlibs(lua);
   lua_register(lua, "clear", luaClear);
@@ -155,6 +197,8 @@ AppResult appOpen(const String& name) {
   lua_register(lua, "poweroff", luaPowerOff);
   lua_register(lua, "autooff", luaAutoOff);
   lua_register(lua, "settimer", luaSetTimer);
+  lua_register(lua, "readfile", luaReadFile);
+  lua_register(lua, "writefile", luaWriteFile);
   if (luaL_loadbuffer(lua, source.c_str(), source.length(), "@main.lua") != LUA_OK ||
       lua_pcall(lua, 0, 0, 0) != LUA_OK) {
     scriptError();
